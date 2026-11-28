@@ -1,0 +1,36 @@
+[project]
+name = "packet-router-rl"
+version = "0.1.0"
+description = "Packet Router: Cyber Defense - a network-defense routing game and a Deep RL agent trained to play it"
+authors = [
+    { name = "Moudjib16", email = "121437199+Moudjib16@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium>=1.4.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
+    "pygame>=2.6.1",
+    "rich>=15.0.0",
+    "sb3-contrib>=2.9.2",
+    "scipy>=1.18.1",
+    "stable-baselines3>=2.9.2",
+    "tensorboard>=2.21.0",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+]
+
+[project.scripts]
+packet-router = "packet_router_rl:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+    "jupyter>=1.1.1",
+    "pytest>=9.2.0",
+]
