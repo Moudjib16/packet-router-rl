@@ -30,6 +30,9 @@ _ENTRY_LINKS = tuple(topo.ENTRY_LINK[e] for e in topo.ENTRIES)
 _MIDDLE_LINKS = tuple(i for i, (src, _) in enumerate(topo.LINKS) if src in topo.LAYER1)
 _SERVER_SINK_LINKS = tuple(topo.SINK_INPUT_LINKS[s] for s in topo.SERVERS)
 _QUARANTINE_LINKS = topo.SINK_INPUT_LINKS[topo.QUARANTINE]
+_NEIGHBOURS = tuple(
+    tuple(topo.ROUTERS.index(n) for n in topo.NEIGHBOURS[name]) for name in topo.ROUTERS
+)
 
 
 class Outcome(Enum):
@@ -158,8 +161,41 @@ class Game:
         self._emit(EventKind.TOGGLE, r.name)
         return True
 
-    def purge(self, router: int) -> bool:  # implemented with the thermal firewall
-        raise NotImplementedError
+    def can_purge(self, router: int) -> bool:
+        return not self.done and self.tick >= self.routers[router].purge_ready_at
+
+    def purge_cooldown_left(self, router: int) -> int:
+        """Ticks until ``router`` can purge again (0 when ready)."""
+        return max(0, self.routers[router].purge_ready_at - self.tick)
+
+    def is_hot(self, router: int) -> bool:
+        return self.routers[router].heat >= self.config.hot_threshold
+
+    def purge(self, router: int) -> bool:
+        """Thermal firewall: destroy every red packet in ``router`` and on the links into it.
+
+        The purge vents heat into the neighbouring routers, which slows them down
+        while they are hot, and the router has to recharge before purging again.
+        """
+        if not self.can_purge(router):
+            return False
+        cfg = self.config
+        r = self.routers[router]
+        self._emit(EventKind.PURGE, r.name)
+        if r.slot is not None and r.slot.kind is PacketKind.MALICIOUS:
+            self._emit(EventKind.PURGED, r.name, r.slot)
+            r.slot = None
+        for i in r.inputs:
+            cells = self.links[i].cells
+            for c, packet in enumerate(cells):
+                if packet is not None and packet.kind is PacketKind.MALICIOUS:
+                    cells[c] = None
+                    self._emit(EventKind.PURGED, r.name, packet)
+        for n in _NEIGHBOURS[router]:
+            neighbour = self.routers[n]
+            neighbour.heat = min(cfg.heat_max, neighbour.heat + cfg.purge_heat)
+        r.purge_ready_at = self.tick + cfg.purge_cooldown
+        return True
 
     # ------------------------------------------------------------------- tick
     def step(self) -> list[Event]:
@@ -186,6 +222,9 @@ class Game:
         for i in _ENTRY_LINKS:
             self.links[i].advance()
         self._spawn(t)
+        for router in self.routers:
+            if router.heat > 0:
+                router.heat = max(0, router.heat - cfg.heat_decay)
 
         self.tick += 1
         if self.integrity <= 0:
@@ -273,14 +312,18 @@ class Game:
             self._emit(EventKind.QUARANTINED, q.name, packet)
 
     def _route(self, router: Router, t: int) -> None:
-        """Forward the held packet through the gate, then take the next one in."""
+        """Forward the held packet through the gate, then take the next one in.
+
+        A hot router forwards only once every ``hot_forward_interval`` ticks.
+        """
         packet = router.slot
         if packet is not None and t >= router.next_forward_at:
             out = self.links[router.outputs[router.gate]]
             if out.cells[0] is None:
                 out.cells[0] = packet
                 router.slot = None
-                router.next_forward_at = t + 1
+                hot = router.heat >= self.config.hot_threshold
+                router.next_forward_at = t + (self.config.hot_forward_interval if hot else 1)
         if router.slot is None:
             n = len(router.inputs)
             for k in range(n):

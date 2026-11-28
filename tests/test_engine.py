@@ -247,13 +247,15 @@ def test_game_is_won_after_the_last_wave():
 
 # ------------------------------------------------------ whole-game checks
 def _random_game(seed: int):
-    """A full game with random toggles, checked for packet conservation."""
+    """A full game with random toggles and purges, checked for packet conservation."""
     game = Game(seed=seed)
     rng = random.Random(seed)
     all_events = []
     while not game.done:
         if rng.random() < 0.3:
             game.toggle(rng.randrange(6))
+        if rng.random() < 0.05:
+            game.purge(rng.randrange(6))
         all_events.extend(game.step())
 
         outcomes = sum(game.counts[k] for k in OUTCOME_EVENTS)
