@@ -1,0 +1,120 @@
+# Game plan: Packet Router: Cyber Defense
+
+This phase covers **the game only**: the rules engine, the pygame view and `play.py`.
+The Gymnasium environment, the RL agent, the rule-based agent and the evaluation come in later phases. The game is built so they can plug in without changes to it.
+
+## 1. Architecture
+
+The course brief asks for two modes. They map onto two layers:
+
+| Layer | Package | Depends on | Used by |
+|---|---|---|---|
+| **Engine** (headless mode) | `packet_router_rl.game` | numpy only | RL env, training, tests, `play.py` |
+| **View** (interactive mode) | `packet_router_rl.render` | pygame + engine | `play.py`, later `observe.py` |
+
+The engine never imports pygame. It runs tick by tick and returns a list of events (delivered, leaked, crash, …), so any front end (window, Gym env, test) can react to them.
+
+**Determinism.** `Game(config, seed)` builds the full spawn schedule (3000 ticks × 3 entries) from its own seeded generator during `reset()`. Player actions never touch that generator, so a given seed produces the same traffic for every player and agent.
+
+### File layout
+
+```
+src/packet_router_rl/game/
+  config.py      every tunable number (GameConfig + ScoreTable dataclasses)
+  topology.py    fixed network: entries, routers, sinks, 18 links, gate outputs, neighbours
+  entities.py    Packet, Link, Router, Server, Quarantine
+  events.py      EventKind, LossReason, Event
+  spawner.py     waves, packet mix, DDoS bursts → per-tick spawn schedule
+  engine.py      Game: reset / apply(action) / tick / state queries / stats
+  headless.py    run_episode(policy, seed) + CLI to simulate games without a window
+src/packet_router_rl/render/
+  theme.py       colours, fonts, sizes
+  layout.py      screen position of every node and link cell
+  shapes.py      packet shapes (square / diamond / triangle)
+  renderer.py    draws a Game (smooth movement, effects, HUD, overlays)
+  window.py      window creation, DPI awareness, scaling, mouse mapping
+play.py          human play
+tests/           pytest suite for the engine (+ a render smoke test)
+```
+
+## 2. Rules as implemented
+
+Everything in the project brief is implemented as written. These are the points the brief leaves open, with the choice made:
+
+| Question | Decision | Why |
+|---|---|---|
+| Can a router hold packets? | Yes, **1 slot**. Purge clears it. | "inside router R" in the purge rule |
+| Router with two input links | Pulls **round-robin** from the inputs | Fair, no starvation |
+| When is a packet "delivered"? | When the server **finishes processing** it | Makes buffer waits count against the yellow deadline |
+| Red packet reaching a server | −5, −1 integrity, and it **takes a buffer slot** | A DDoS should also eat server capacity |
+| Red packet at a crashed server | Still a leak | One simple rule: red reaching a server = leak |
+| Valid packets in the buffer when a server crashes | Each counts as **lost** (−1) on top of the −5 crash | Every packet ends with exactly one outcome |
+| Valid packet sent to Q | Lost at once, takes no Q slot | Q capacity is for red packets |
+| Red packet spawning on a full entry link | Dropped, 0 points | Only valid losses are penalised by the brief |
+| DDoS burst timing | 1 red packet per tick for 8 ticks from one entry; 1 burst in wave 4 rising to 3 in wave 10 | "8 in a row" |
+| Purge with no red packet nearby | Allowed (costs heat and cooldown) | Keeps the action always valid when recharged |
+| Which routers are "neighbours"? | Routers joined by a link (R1 ↔ R4, R5 …) | Matches the network drawing |
+| Heat cap | 100 | Stops heat stacking forever |
+| Hot router | Forwards at most once every 2 ticks | "half speed" |
+| Game end | Integrity 0 → loss; tick 3000 reached → win | |
+
+### Tick order
+
+Actions (toggle / purge) are applied first, then the tick is resolved **downstream first**, so a free cell can be filled in the same tick (a moving queue advances as a whole):
+
+1. Servers and Q process their buffers; crashed servers recover when their timer ends.
+2. Packets at the end of server links arrive at S1/S2/S3/Q; server links advance.
+3. Layer-2 routers forward (if the next cell is free), then pull one packet from an input link.
+4. Middle links advance.
+5. Layer-1 routers forward, then pull.
+6. Entry links advance.
+7. New packets spawn on entry links (lost if cell 0 is taken).
+8. Heat decays by 1; the game checks for win or loss.
+
+Minimum trip: 4 cells + router + 4 cells + router + 4 cells + server ≈ 14 ticks (1.4 s), well inside the 60-tick yellow deadline.
+
+## 3. Tasks
+
+Each task ends with passing tests and one commit.
+
+| # | Task | Done when | 
+|---|---|---|
+| T0 | This plan | Committed |
+| T1 | `config.py` + `topology.py` | 18 links of 4 cells; every entry can reach S1, S2, S3 and Q; tests pass |
+| T2 | `spawner.py` | Same seed ⇒ same schedule; wave mix matches 85/15/0 → 50/15/35; bursts only from wave 4; tests pass |
+| T3 | `entities.py`, `events.py`, `engine.py`: movement, routers, gates, servers, **server overheat**, Q, score, integrity, win/loss | Rule tests for each mechanic; a packet-conservation test (every spawned packet is in flight or has exactly one outcome) |
+| T4 | **Thermal firewall**: purge, heat, hot routers, cooldown, action mask | Purge / heat / cooldown tests pass |
+| T5 | `headless.py` + balance pass | `python -m packet_router_rl.game.headless` runs games without a window; idle and random play lose, simple scripted play survives longer; numbers recorded below |
+| T6 | Renderer + window | A rendered frame from a mid-game state shows every element; smoke test passes with the dummy video driver |
+| T7 | `play.py` + README | Playable: mouse and keyboard controls, pause, speed, restart, end screen |
+
+### Controls (`play.py`)
+
+| Input | Action |
+|---|---|
+| Left-click a router / keys 1–6 | Toggle its gate |
+| Right-click a router / Shift + 1–6 | Purge |
+| Space or P | Pause |
+| ↑ / ↓ | Game speed ×0.25 … ×4 |
+| H | Show or hide help |
+| R | Restart (same seed) |
+| N | New game (new seed) |
+| Esc | Quit |
+
+Number keys use physical key positions, so they also work on AZERTY keyboards.
+
+## 4. Balancing targets (T5)
+
+All numbers live in `game/config.py`. A good balance means:
+
+- doing nothing loses (integrity reaches 0 once red traffic ramps up);
+- random clicking loses;
+- a simple scripted strategy survives several waves but rarely all ten, which leaves room for the RL agent to do better.
+
+Results of the balance pass will be recorded here.
+
+## 5. Later phases (not part of this one)
+
+1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(13)` action = no-op + 6 toggles + 6 purges, action masks, reward).
+2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
+3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.
