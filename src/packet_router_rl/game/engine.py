@@ -134,6 +134,11 @@ class Game:
         """Ticks elapsed in the current wave."""
         return min(self.tick, self.config.total_ticks) - self.wave * self.config.wave_ticks
 
+    @property
+    def pending_events(self) -> tuple[Event, ...]:
+        """Events caused by actions since the last tick; ``step()`` will return them too."""
+        return tuple(self._events)
+
     def packets_in_network(self) -> Iterator[tuple[Packet, Link | Router, int]]:
         """Packets on links and in routers, as ``(packet, container, cell)``.
 

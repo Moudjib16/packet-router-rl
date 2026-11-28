@@ -1,0 +1,756 @@
+"""Draws a ``Game`` on a pygame surface.
+
+The renderer only reads the game. Call ``on_tick(events, now)`` after each
+``game.step()`` and ``sync(now)`` after applying actions, then ``draw()`` every
+frame with ``alpha`` = fraction of the current tick already elapsed, so packets
+glide smoothly between cells.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+
+import pygame
+
+from ..game import Game, Outcome
+from ..game import topology as topo
+from ..game.entities import PacketKind, Router, Server
+from ..game.events import Event, EventKind
+from . import shapes
+from .layout import (
+    FOOTER_TOP,
+    HEIGHT,
+    HUD_HEIGHT,
+    LAYER1_X,
+    LAYER2_X,
+    ROUTER_RADIUS,
+    WIDTH,
+    Layout,
+    Point,
+)
+from .theme import (
+    ACCENT,
+    BG,
+    BORDER,
+    CELL,
+    CELL_EDGE,
+    CELL_SIZE,
+    DANGER,
+    FIREWALL,
+    GRID_DOT,
+    HOT,
+    LINK_ENTRY,
+    LINK_IDLE,
+    OK,
+    PACKET_COLORS,
+    PACKET_NAMES,
+    PACKET_SIZE,
+    PANEL,
+    PANEL_HI,
+    TEXT,
+    TEXT_DIM,
+    TEXT_FAINT,
+    WARNING,
+    Color,
+    Fonts,
+    heat_color,
+    lerp_color,
+)
+
+SERVER_TAGS = {"S1": "FAST", "S2": "MEDIUM", "S3": "SLOW"}
+
+
+@dataclass
+class _Popup:
+    text: str
+    color: Color
+    pos: Point
+    t0: float
+
+
+@dataclass
+class _Effect:
+    kind: str  # "purge", "toggle", "flash"
+    target: str  # node name
+    color: Color
+    t0: float
+    duration: float
+
+
+def _smooth(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def _fmt_time(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+
+class Renderer:
+    def __init__(self, game: Game) -> None:
+        self.fonts = Fonts()
+        self.layout = Layout.build(game.config.link_length)
+        self._grid = self._make_grid()
+        self._vignette = self._make_vignette()
+        self.attach(game)
+
+    # ---------------------------------------------------------------- state sync
+    def attach(self, game: Game) -> None:
+        """Start drawing ``game`` (also after a reset)."""
+        self.game = game
+        self._cur = self._positions()
+        self._prev = dict(self._cur)
+        self._popups: list[_Popup] = []
+        self._effects: list[_Effect] = []
+        self._seen: set[int] = set()
+        self._banner: tuple[str, str, Color, float] | None = None
+        self._leak_t0 = -1e9
+        self._started_wave = -1
+
+    def on_tick(self, events: list[Event], now: float) -> None:
+        self._prev = self._cur
+        self._cur = self._positions()
+        self._react([e for e in events if id(e) not in self._seen], now)
+        self._seen.clear()
+
+    def sync(self, now: float) -> None:
+        """React to events of actions applied since the last tick (instant feedback)."""
+        new = [e for e in self.game.pending_events if id(e) not in self._seen]
+        self._seen.update(id(e) for e in new)
+        self._react(new, now)
+
+    def router_at(self, pos: Point) -> int | None:
+        name = self.layout.router_at(pos)
+        return topo.ROUTERS.index(name) if name else None
+
+    def _positions(self) -> dict[int, Point]:
+        pos: dict[int, Point] = {}
+        for link_id, link in enumerate(self.game.links):
+            for c, packet in enumerate(link.cells):
+                if packet is not None:
+                    pos[packet.pid] = self.layout.cells[link_id][c]
+        for router in self.game.routers:
+            if router.slot is not None:
+                pos[router.slot.pid] = self.layout.node[router.name]
+        return pos
+
+    def _popup_anchor(self, node: str) -> Point:
+        if node in self.layout.cards:
+            rect = self.layout.cards[node]
+            return (rect.left - 28, rect.top + 16)
+        if node in self.layout.entries:
+            rect = self.layout.entries[node]
+            return (rect.centerx, rect.top - 14)
+        x, y = self.layout.node[node]
+        return (x, y - ROUTER_RADIUS - 30)
+
+    def _react(self, events: list[Event], now: float) -> None:
+        points: dict[str, int] = defaultdict(int)
+        for e in events:
+            if e.points:
+                points[e.node] += e.points
+            k = e.kind
+            if k is EventKind.PURGE:
+                self._effects.append(_Effect("purge", e.node, FIREWALL, now, 0.5))
+            elif k is EventKind.TOGGLE:
+                self._effects.append(_Effect("toggle", e.node, ACCENT, now, 0.25))
+            elif k is EventKind.LEAKED:
+                self._effects.append(_Effect("flash", e.node, DANGER, now, 0.7))
+                self._leak_t0 = now
+            elif k is EventKind.SERVER_CRASH:
+                self._effects.append(_Effect("flash", e.node, DANGER, now, 1.2))
+                self._popups.append(_Popup("CRASH", DANGER, self._popup_anchor(e.node), now))
+            elif k is EventKind.SERVER_RECOVERED:
+                self._popups.append(_Popup("ONLINE", OK, self._popup_anchor(e.node), now))
+            elif k is EventKind.DDOS_BURST:
+                self._effects.append(_Effect("flash", e.node, DANGER, now, 1.0))
+            elif k is EventKind.WAVE_START:
+                wave = self.game.config.wave_of(e.tick)
+                self._start_banner(wave, now)
+        for node, total in points.items():
+            if node:
+                color = OK if total > 0 else (DANGER if total <= -5 else TEXT_DIM)
+                text = f"+{total}" if total > 0 else f"−{-total}"
+                self._popups.append(_Popup(text, color, self._popup_anchor(node), now))
+
+    def _start_banner(self, wave: int, now: float) -> None:
+        cfg = self.game.config
+        if wave == self._started_wave:
+            return
+        self._started_wave = wave
+        sub = ""
+        if wave == 0:
+            sub = "Route green and yellow to servers, keep red away"
+        elif wave == cfg.ddos_first_wave - 1:
+            sub = "DDoS bursts start: 8 red packets in a row"
+        elif wave == cfg.n_waves - 1:
+            sub = "Final wave"
+        self._banner = (f"WAVE {wave + 1}", sub, TEXT, now)
+
+    # --------------------------------------------------------------------- draw
+    def draw(
+        self,
+        surface: pygame.Surface,
+        alpha: float,
+        now: float,
+        *,
+        paused: bool = False,
+        speed: float = 1.0,
+        hover: int | None = None,
+        show_help: bool = False,
+    ) -> None:
+        surface.blit(self._grid, (0, 0))
+        self._draw_links(surface, now)
+        self._draw_entries(surface, now)
+        for router in self.game.routers:
+            self._draw_router_body(surface, router, now, hover == router.index)
+        self._draw_packets(surface, alpha)
+        for router in self.game.routers:
+            self._draw_router_labels(surface, router)
+        for server in self.game.servers:
+            self._draw_server(surface, server, now)
+        self._draw_quarantine(surface, now)
+        self._draw_effects(surface, now)
+        self._draw_popups(surface, now)
+        self._draw_hud(surface, now, paused, speed)
+        self._draw_footer(surface)
+        self._draw_banner(surface, now)
+        if self.game.done:
+            self._draw_end(surface)
+        elif show_help:
+            self._draw_help(surface)
+        elif hover is not None:
+            self._draw_tooltip(surface, self.game.routers[hover])
+
+    # background ----------------------------------------------------------------
+    def _make_grid(self) -> pygame.Surface:
+        surf = pygame.Surface((WIDTH, HEIGHT))
+        surf.fill(BG)
+        step = 24
+        for y in range(HUD_HEIGHT + step // 2, FOOTER_TOP, step):
+            for x in range(step // 2, WIDTH, step):
+                surf.set_at((x, y), GRID_DOT)
+        # faint lane titles
+        for x, label in ((74, "ENTRIES"), (LAYER1_X, "LAYER 1"), (LAYER2_X, "LAYER 2"), (1131, "SERVERS")):
+            text = self.fonts.text(label, 11, TEXT_FAINT, bold=True)
+            surf.blit(text, text.get_rect(center=(x, HUD_HEIGHT + 22)))
+        return surf
+
+    def _make_vignette(self) -> pygame.Surface:
+        surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for i in range(28):
+            a = int(110 * (1 - i / 28) ** 2)
+            pygame.draw.rect(surf, (*DANGER, a), pygame.Rect(i, i, WIDTH - 2 * i, HEIGHT - 2 * i), 1)
+        return surf
+
+    # links ---------------------------------------------------------------------
+    def _thick_line(self, surface, a: Point, b: Point, width: float, color: Color) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / d * width / 2, dx / d * width / 2
+        shapes.polygon(surface, [(a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny), (b[0] - nx, b[1] - ny), (a[0] - nx, a[1] - ny)], color)
+
+    def _active_links(self) -> set[int]:
+        active = set(topo.ENTRY_LINK.values())
+        active.update(r.output_link for r in self.game.routers)
+        return active
+
+    def _draw_links(self, surface, now: float) -> None:
+        active = self._active_links()
+        entry_links = set(topo.ENTRY_LINK.values())
+        # inactive first, so active links are drawn on top where they cross
+        order = sorted(range(len(self.game.links)), key=lambda i: i in active)
+        for i in order:
+            a, b = self.layout.link_ends[i]
+            if i in entry_links:
+                color, width = LINK_ENTRY, 3
+            elif i in active:
+                color, width = lerp_color(LINK_IDLE, ACCENT, 0.7), 3
+            else:
+                color, width = LINK_IDLE, 2
+            self._thick_line(surface, a, b, width, color)
+            self._arrow_head(surface, a, b, color if i not in active else lerp_color(LINK_IDLE, ACCENT, 0.9))
+            if i in active:
+                self._flow_dots(surface, a, b, now, ACCENT if i not in entry_links else lerp_color(LINK_ENTRY, ACCENT, 0.5))
+        for i in range(len(self.game.links)):
+            for x, y in self.layout.cells[i]:
+                rect = pygame.Rect(0, 0, CELL_SIZE, CELL_SIZE)
+                rect.center = (round(x), round(y))
+                shapes.rounded_rect(surface, rect, CELL, 5)
+                shapes.rounded_rect(surface, rect, CELL_EDGE, 5, width=1)
+
+    def _arrow_head(self, surface, a: Point, b: Point, color: Color) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / d, dy / d
+        tip = (b[0] + ux * 2, b[1] + uy * 2)
+        base = (b[0] - ux * 9, b[1] - uy * 9)
+        shapes.polygon(surface, [tip, (base[0] - uy * 6, base[1] + ux * 6), (base[0] + uy * 6, base[1] - ux * 6)], color)
+
+    def _flow_dots(self, surface, a: Point, b: Point, now: float, color: Color) -> None:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy) or 1.0
+        spacing = 26.0
+        offset = (now * 36.0) % spacing
+        dist = offset
+        while dist < d - 10:
+            t = dist / d
+            p = (a[0] + dx * t, a[1] + dy * t)
+            pygame.draw.circle(surface, color, (round(p[0]), round(p[1])), 1)
+            dist += spacing
+
+    # nodes ---------------------------------------------------------------------
+    def _draw_entries(self, surface, now: float) -> None:
+        bursting = {topo.ENTRIES[b.entry] for b in self.game.schedule.active_bursts(self.game.tick)}
+        for i, name in enumerate(topo.ENTRIES):
+            rect = self.layout.entries[name]
+            shapes.rounded_rect(surface, rect, PANEL, 8)
+            if name in bursting:
+                pulse = 0.5 + 0.5 * math.sin(now * 10)
+                shapes.rounded_rect(surface, rect.inflate(6, 6), lerp_color(PANEL, DANGER, 0.5 + 0.5 * pulse), 10, width=2)
+            shapes.rounded_rect(surface, rect, BORDER, 8, width=2)
+            label = self.fonts.text(name, 16, TEXT, bold=True)
+            surface.blit(label, label.get_rect(center=rect.center))
+            waiting = len(self.game.backlog[i])
+            if waiting:
+                text = self.fonts.text(f"+{waiting} waiting", 12, DANGER, bold=True)
+                box = text.get_rect(midtop=(rect.centerx, rect.bottom + 8)).inflate(24, 6)
+                shapes.rounded_rect(surface, box, PANEL, 9)
+                shapes.rounded_rect(surface, box, DANGER, 9, width=1)
+                shapes.packet(surface, PacketKind.MALICIOUS, (box.left + 11, box.centery), 8)
+                surface.blit(text, text.get_rect(midleft=(box.left + 19, box.centery)))
+
+    def _draw_router_body(self, surface, router: Router, now: float, hovered: bool) -> None:
+        cfg = self.game.config
+        c = self.layout.node[router.name]
+        if hovered:
+            shapes.glow(surface, c, ROUTER_RADIUS + 16, TEXT, 22)
+
+        # purge readiness ring
+        left = self.game.purge_cooldown_left(router.index)
+        ring_r = ROUTER_RADIUS + 7
+        if left == 0:
+            shapes.ring(surface, c, ring_r, FIREWALL, 2)
+        else:
+            shapes.ring(surface, c, ring_r, PANEL_HI, 2)
+            shapes.arc(surface, c, ring_r, lerp_color(PANEL_HI, FIREWALL, 0.55), 1 - left / cfg.purge_cooldown, 2)
+
+        # body, tinted by heat
+        shapes.circle(surface, c, ROUTER_RADIUS, PANEL_HI)
+        if router.heat > 0:
+            shapes.glow(surface, c, ROUTER_RADIUS - 1, heat_color(router.heat, cfg.heat_max), int(30 + 110 * router.heat / cfg.heat_max))
+        hot = router.heat >= cfg.hot_threshold
+        edge = heat_color(router.heat, cfg.heat_max) if router.heat > 0 else lerp_color(PANEL_HI, ACCENT, 0.6)
+        shapes.ring(surface, c, ROUTER_RADIUS, edge, 3 if hot else 2)
+
+        # gate pointer toward the active output
+        a, b = self.layout.link_ends[router.output_link]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy) or 1.0
+        ux, uy = dx / d, dy / d
+        base = (c[0] + ux * (ROUTER_RADIUS + 3), c[1] + uy * (ROUTER_RADIUS + 3))
+        tip = (c[0] + ux * (ROUTER_RADIUS + 14), c[1] + uy * (ROUTER_RADIUS + 14))
+        shapes.polygon(surface, [tip, (base[0] - uy * 7, base[1] + ux * 7), (base[0] + uy * 7, base[1] - ux * 7)], ACCENT)
+
+    def _draw_router_labels(self, surface, router: Router) -> None:
+        cfg = self.game.config
+        x, y = self.layout.node[router.name]
+        label = self.fonts.text(router.name, 15, TEXT, bold=True)
+        key = self.fonts.text(f"key {router.index + 1}", 11, TEXT_FAINT)
+        surface.blit(label, label.get_rect(center=(x, y + ROUTER_RADIUS + 20)))
+        surface.blit(key, key.get_rect(center=(x, y + ROUTER_RADIUS + 35)))
+        if router.heat >= cfg.hot_threshold:
+            hot = self.fonts.text(f"HOT {router.heat}", 11, HOT, bold=True)
+            box = hot.get_rect(center=(x, y - ROUTER_RADIUS - 18)).inflate(12, 4)
+            shapes.rounded_rect(surface, box, PANEL, 7)
+            shapes.rounded_rect(surface, box, HOT, 7, width=1)
+            surface.blit(hot, hot.get_rect(center=box.center))
+
+    def _draw_packets(self, surface, alpha: float) -> None:
+        t = _smooth(alpha)
+        deadline = self.game.config.priority_deadline
+        now_tick = self.game.tick
+        for packet, _, _ in self.game.packets_in_network():
+            cur = self._cur.get(packet.pid)
+            if cur is None:
+                continue
+            prev = self._prev.get(packet.pid, cur)
+            pos = (prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t)
+            late = packet.kind is PacketKind.PRIORITY and now_tick - packet.spawn_tick > deadline
+            shapes.packet(surface, packet.kind, pos, PACKET_SIZE, late=late)
+
+    def _card_frame(self, surface, rect: pygame.Rect, border: Color) -> None:
+        shapes.rounded_rect(surface, rect, PANEL, 12)
+        shapes.rounded_rect(surface, rect, border, 12, width=2)
+
+    def _draw_server(self, surface, server: Server, now: float) -> None:
+        rect = self.layout.cards[server.name]
+        tick = self.game.tick
+        crashed = server.is_crashed(tick)
+        n, cap = len(server.buffer), server.capacity
+        border = BORDER
+        if not crashed and n >= cap - 3:
+            border = WARNING
+        if not crashed and n >= cap - 1:
+            border = lerp_color(WARNING, DANGER, 0.5 + 0.5 * math.sin(now * 12))
+        if crashed:
+            border = DANGER
+        self._card_frame(surface, rect, border)
+
+        x, y = rect.left + 14, rect.top + 10
+        title = self.fonts.text(server.name, 20, TEXT, bold=True)
+        surface.blit(title, (x, y))
+        tag = self.fonts.text(SERVER_TAGS[server.name], 11, TEXT_DIM, bold=True)
+        surface.blit(tag, (x + title.get_width() + 8, y + 7))
+        status, color = ("DOWN", DANGER) if crashed else ("ONLINE", OK)
+        st = self.fonts.text(status, 11, color, bold=True)
+        surface.blit(st, st.get_rect(topright=(rect.right - 14, y + 7)))
+        shapes.circle(surface, (rect.right - 22 - st.get_width(), y + 14), 4, color)
+
+        # buffer slots, showing what is inside
+        slot_w, gap, top = 19, 3, rect.top + 44
+        for i in range(cap):
+            slot = pygame.Rect(x + i * (slot_w + gap), top, slot_w, 26)
+            shapes.rounded_rect(surface, slot, CELL, 4)
+            shapes.rounded_rect(surface, slot, CELL_EDGE, 4, width=1)
+            if i < n:
+                shapes.packet(surface, server.buffer[i].kind, slot.center, 10)
+
+        # service progress and load
+        bar = pygame.Rect(x, rect.top + 82, 150, 6)
+        shapes.rounded_rect(surface, bar, CELL, 3)
+        if n and not crashed:
+            fill = bar.copy()
+            fill.width = max(4, int(bar.width * server.progress / server.service_ticks))
+            shapes.rounded_rect(surface, fill, ACCENT, 3)
+        load = self.fonts.text(f"{n}/{cap}", 14, border if border != BORDER else TEXT, bold=True, mono=True)
+        surface.blit(load, load.get_rect(topright=(rect.right - 14, rect.top + 76)))
+        speed = self.fonts.text(f"{server.service_ticks} ticks per packet", 11, TEXT_FAINT)
+        surface.blit(speed, (x, rect.top + 94))
+
+        if crashed:
+            shapes.translucent_rect(surface, rect, DANGER, 60, 12)
+            left = (server.crashed_until - tick) * self.game.config.tick_seconds
+            big = self.fonts.text(f"CRASHED  {left:0.1f}s", 18, TEXT, bold=True)
+            box = big.get_rect(center=rect.center).inflate(20, 10)
+            shapes.rounded_rect(surface, box, (60, 16, 24), 8)
+            surface.blit(big, big.get_rect(center=box.center))
+
+    def _draw_quarantine(self, surface, now: float) -> None:
+        q = self.game.quarantine
+        rect = self.layout.cards[q.name]
+        full = q.is_full
+        self._card_frame(surface, rect, DANGER if full else lerp_color(BORDER, FIREWALL, 0.35))
+        x, y = rect.left + 14, rect.top + 10
+        title = self.fonts.text("Q", 20, TEXT, bold=True)
+        surface.blit(title, (x, y))
+        tag = self.fonts.text("QUARANTINE", 11, TEXT_DIM, bold=True)
+        surface.blit(tag, (x + title.get_width() + 8, y + 7))
+        if full:
+            st = self.fonts.text("FULL", 11, DANGER, bold=True)
+            surface.blit(st, st.get_rect(topright=(rect.right - 14, y + 7)))
+
+        slot_w, gap, top = 34, 3, rect.top + 44
+        for i in range(q.capacity):
+            slot = pygame.Rect(x + i * (slot_w + gap), top, slot_w, 26)
+            shapes.rounded_rect(surface, slot, CELL, 4)
+            shapes.rounded_rect(surface, slot, CELL_EDGE, 4, width=1)
+            if i < len(q.buffer):
+                shapes.packet(surface, q.buffer[i].kind, slot.center, 11)
+
+        bar = pygame.Rect(x, rect.top + 82, 150, 6)
+        shapes.rounded_rect(surface, bar, CELL, 3)
+        if q.buffer:
+            fill = bar.copy()
+            fill.width = max(4, int(bar.width * q.progress / q.destroy_ticks))
+            shapes.rounded_rect(surface, fill, FIREWALL, 3)
+        load = self.fonts.text(f"{len(q.buffer)}/{q.capacity}", 14, DANGER if full else TEXT, bold=True, mono=True)
+        surface.blit(load, load.get_rect(topright=(rect.right - 14, rect.top + 76)))
+        info = self.fonts.text(f"destroys 1 every {q.destroy_ticks} ticks", 11, TEXT_FAINT)
+        surface.blit(info, (x, rect.top + 94))
+
+    # effects --------------------------------------------------------------------
+    def _draw_effects(self, surface, now: float) -> None:
+        alive = []
+        for fx in self._effects:
+            t = (now - fx.t0) / fx.duration
+            if t >= 1:
+                continue
+            alive.append(fx)
+            fade = 1 - t
+            if fx.kind == "purge":
+                c = self.layout.node[fx.target]
+                radius = ROUTER_RADIUS + 6 + 46 * _smooth(t)
+                shapes.glow(surface, c, radius, FIREWALL, int(70 * fade))
+                shapes.ring(surface, c, radius, lerp_color(BG, FIREWALL, fade), 2)
+                router = self.game.routers[topo.ROUTERS.index(fx.target)]
+                for link_id in router.inputs:
+                    a, b = self.layout.link_ends[link_id]
+                    self._thick_line(surface, a, b, 6, lerp_color(BG, FIREWALL, 0.6 * fade))
+            elif fx.kind == "toggle":
+                c = self.layout.node[fx.target]
+                shapes.ring(surface, c, ROUTER_RADIUS + 3 + 6 * t, lerp_color(BG, ACCENT, fade), 2)
+            elif fx.kind == "flash":
+                if fx.target in self.layout.cards:
+                    rect = self.layout.cards[fx.target]
+                elif fx.target in self.layout.entries:
+                    rect = self.layout.entries[fx.target]
+                else:
+                    continue
+                shapes.translucent_rect(surface, rect.inflate(10, 10), fx.color, int(90 * fade), 14)
+        self._effects = alive
+
+        leak = (now - self._leak_t0) / 0.6
+        if 0 <= leak < 1:
+            self._vignette.set_alpha(int(255 * (1 - leak)))
+            surface.blit(self._vignette, (0, 0))
+
+    def _draw_popups(self, surface, now: float) -> None:
+        alive = []
+        for p in self._popups:
+            t = (now - p.t0) / 0.9
+            if t >= 1:
+                continue
+            alive.append(p)
+            text = self.fonts.text(p.text, 16, p.color, bold=True).copy()
+            text.set_alpha(int(255 * (1 - t * t)))
+            surface.blit(text, text.get_rect(center=(p.pos[0], p.pos[1] - 26 * _smooth(t))))
+        self._popups = alive[-40:]
+
+    def _draw_banner(self, surface, now: float) -> None:
+        if self._banner is None:
+            return
+        title, sub, color, t0 = self._banner
+        t = now - t0
+        duration = 2.4
+        if t > duration:
+            self._banner = None
+            return
+        a = min(1.0, t / 0.2) * min(1.0, (duration - t) / 0.5)
+        big = self.fonts.text(title, 44, color, bold=True).copy()
+        big.set_alpha(int(255 * a))
+        cx = (LAYER1_X + LAYER2_X) // 2
+        surface.blit(big, big.get_rect(center=(cx, HUD_HEIGHT + 60)))
+        if sub:
+            small = self.fonts.text(sub, 16, TEXT_DIM).copy()
+            small.set_alpha(int(255 * a))
+            surface.blit(small, small.get_rect(center=(cx, HUD_HEIGHT + 94)))
+
+    # HUD -----------------------------------------------------------------------------
+    def _draw_hud(self, surface, now: float, paused: bool, speed: float) -> None:
+        game, cfg = self.game, self.game.config
+        pygame.draw.rect(surface, PANEL, pygame.Rect(0, 0, WIDTH, HUD_HEIGHT))
+        pygame.draw.line(surface, BORDER, (0, HUD_HEIGHT - 1), (WIDTH, HUD_HEIGHT - 1))
+
+        surface.blit(self.fonts.text("PACKET ROUTER", 18, TEXT, bold=True), (24, 12))
+        surface.blit(self.fonts.text("CYBER DEFENSE", 11, ACCENT, bold=True), (25, 36))
+
+        # wave and time
+        wave_x = 380
+        wave = self.fonts.text(f"WAVE {game.wave + 1}", 20, TEXT, bold=True)
+        surface.blit(wave, (wave_x, 10))
+        of = self.fonts.text(f"/ {cfg.n_waves}", 14, TEXT_DIM, bold=True)
+        surface.blit(of, (wave_x + wave.get_width() + 6, 15))
+        bar = pygame.Rect(wave_x, 42, 300, 6)
+        shapes.rounded_rect(surface, bar, CELL, 3)
+        progress = bar.copy()
+        progress.width = max(3, int(bar.width * game.wave_tick / cfg.wave_ticks))
+        shapes.rounded_rect(surface, progress, ACCENT, 3)
+        clock = self.fonts.text(
+            f"{_fmt_time(game.tick * cfg.tick_seconds)} / {_fmt_time(cfg.total_ticks * cfg.tick_seconds)}",
+            13,
+            TEXT_DIM,
+            mono=True,
+        )
+        surface.blit(clock, clock.get_rect(bottomright=(bar.right, 36)))
+
+        chip_x = bar.right + 22
+        speed_text = f"x{speed:g}"
+        chip = self.fonts.text(speed_text, 13, TEXT, bold=True, mono=True)
+        box = chip.get_rect(topleft=(chip_x, 14)).inflate(14, 8)
+        shapes.rounded_rect(surface, box, PANEL_HI, 8)
+        surface.blit(chip, chip.get_rect(center=box.center))
+        if paused and not game.done:
+            pz = self.fonts.text("PAUSED", 13, WARNING, bold=True)
+            pbox = pz.get_rect(topleft=(box.right + 10, 14)).inflate(14, 8)
+            shapes.rounded_rect(surface, pbox, PANEL_HI, 8)
+            surface.blit(pz, pz.get_rect(center=pbox.center))
+
+        bursts = game.schedule.active_bursts(game.tick)
+        if bursts:
+            pulse = 0.5 + 0.5 * math.sin(now * 10)
+            names = ", ".join(topo.ENTRIES[b.entry] for b in bursts)
+            warn = self.fonts.text(f"DDoS BURST AT {names}", 12, TEXT, bold=True)
+            wbox = warn.get_rect(topleft=(chip_x, 42)).inflate(30, 6)
+            wbox.top = 38
+            shapes.rounded_rect(surface, wbox, lerp_color(PANEL_HI, DANGER, 0.45 + 0.35 * pulse), 8)
+            shapes.packet(surface, PacketKind.MALICIOUS, (wbox.left + 12, wbox.centery), 9)
+            surface.blit(warn, warn.get_rect(midleft=(wbox.left + 22, wbox.centery)))
+
+        # score
+        right = WIDTH - 24
+        pips_area = 136  # fixed width, whatever the starting integrity
+        step = pips_area / cfg.integrity
+        pip_w = max(2, round(step * 0.72))
+        integ_x = right - pips_area
+        score_x = integ_x - 150
+        surface.blit(self.fonts.text("SCORE", 11, TEXT_DIM, bold=True), (score_x, 10))
+        surface.blit(self.fonts.text(f"{game.score}", 24, TEXT, bold=True, mono=True), (score_x, 24))
+
+        # integrity pips
+        surface.blit(self.fonts.text("INTEGRITY", 11, TEXT_DIM, bold=True), (integ_x, 10))
+        level = game.integrity / cfg.integrity
+        color = OK if level > 0.5 else (WARNING if level > 0.2 else DANGER)
+        for i in range(cfg.integrity):
+            pip = pygame.Rect(round(integ_x + i * step), 28, pip_w, 22)
+            if i < game.integrity:
+                shapes.rounded_rect(surface, pip, color, 3)
+            else:
+                shapes.rounded_rect(surface, pip, CELL_EDGE, 3, width=1)
+
+    def _draw_footer(self, surface) -> None:
+        pygame.draw.line(surface, BORDER, (0, FOOTER_TOP), (WIDTH, FOOTER_TOP))
+        y = FOOTER_TOP + 18
+        x = 24
+        for kind in PacketKind:
+            shapes.packet(surface, kind, (x + 7, y), 12)
+            label = self.fonts.text(PACKET_NAMES[kind], 13, TEXT_DIM)
+            surface.blit(label, label.get_rect(midleft=(x + 20, y)))
+            x += 34 + label.get_width()
+        shapes.packet(surface, PacketKind.PRIORITY, (x + 7, y), 12, late=True)
+        late = self.fonts.text("Late", 13, TEXT_DIM)
+        surface.blit(late, late.get_rect(midleft=(x + 20, y)))
+
+        hints = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     H: help"
+        text = self.fonts.text(hints, 12, TEXT_FAINT)
+        surface.blit(text, text.get_rect(midright=(WIDTH - 24, y)))
+
+    def _draw_tooltip(self, surface, router: Router) -> None:
+        game = self.game
+        x, y = self.layout.node[router.name]
+        nxt = router.targets[(router.gate + 1) % len(router.targets)]
+        left = game.purge_cooldown_left(router.index)
+        purge = "ready" if left == 0 else f"recharging {left * game.config.tick_seconds:0.1f}s"
+        lines = [
+            (f"{router.name}  →  {router.target}", TEXT, True),
+            (f"Left-click: point at {nxt}", TEXT_DIM, False),
+            (f"Right-click: purge ({purge})", FIREWALL if left == 0 else TEXT_DIM, False),
+        ]
+        if router.heat:
+            hot = " (hot: half speed)" if game.is_hot(router.index) else ""
+            lines.append((f"Heat {router.heat}{hot}", HOT, False))
+        surfaces = [self.fonts.text(t, 13, c, bold=b) for t, c, b in lines]
+        w = max(s.get_width() for s in surfaces) + 24
+        h = sum(s.get_height() + 2 for s in surfaces) + 16
+        box = pygame.Rect(0, 0, w, h)
+        box.midbottom = (x, y - ROUTER_RADIUS - 34)
+        box.clamp_ip(pygame.Rect(8, HUD_HEIGHT + 4, WIDTH - 16, FOOTER_TOP - HUD_HEIGHT - 8))
+        shapes.rounded_rect(surface, box, PANEL, 8)
+        shapes.rounded_rect(surface, box, BORDER, 8, width=1)
+        ty = box.top + 8
+        for s in surfaces:
+            surface.blit(s, (box.left + 12, ty))
+            ty += s.get_height() + 2
+
+    # overlays ------------------------------------------------------------------------
+    def _overlay_panel(self, surface, w: int, h: int) -> pygame.Rect:
+        shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        shade.fill((*BG, 190))
+        surface.blit(shade, (0, 0))
+        box = pygame.Rect(0, 0, w, h)
+        box.center = (WIDTH // 2, HEIGHT // 2)
+        shapes.rounded_rect(surface, box, PANEL, 16)
+        shapes.rounded_rect(surface, box, BORDER, 16, width=2)
+        return box
+
+    def _draw_end(self, surface) -> None:
+        game = self.game
+        box = self._overlay_panel(surface, 560, 380)
+        won = game.outcome is Outcome.WON
+        title = "NETWORK SECURED" if won else "NETWORK BREACHED"
+        sub = (
+            f"You survived all {game.config.n_waves} waves"
+            if won
+            else f"Integrity reached 0 in wave {game.wave + 1}"
+        )
+        t = self.fonts.text(title, 32, OK if won else DANGER, bold=True)
+        surface.blit(t, t.get_rect(center=(box.centerx, box.top + 52)))
+        s = self.fonts.text(sub, 15, TEXT_DIM)
+        surface.blit(s, s.get_rect(center=(box.centerx, box.top + 88)))
+
+        c = game.counts
+        valid = game.spawned[PacketKind.NORMAL] + game.spawned[PacketKind.PRIORITY]
+        delivered = c[EventKind.DELIVERED] + c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
+        yellow = c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
+        blocked = c[EventKind.QUARANTINED] + c[EventKind.PURGED]
+        red = blocked + c[EventKind.LEAKED]
+        rows = [
+            ("Score", f"{game.score}"),
+            ("Valid packets delivered", f"{delivered} / {valid}" + (f"  ({100 * delivered / valid:.0f}%)" if valid else "")),
+            ("Priority on time", f"{c[EventKind.PRIORITY_ON_TIME]} / {yellow}"),
+            ("Red packets blocked", f"{blocked} / {red}" + (f"  ({100 * blocked / red:.0f}%)" if red else "")),
+            ("Quarantined / purged", f"{c[EventKind.QUARANTINED]} / {c[EventKind.PURGED]}"),
+            ("Server crashes", f"{c[EventKind.SERVER_CRASH]}"),
+            ("Purges fired", f"{c[EventKind.PURGE]}"),
+        ]
+        y = box.top + 134
+        for label, value in rows:
+            lab = self.fonts.text(label, 14, TEXT_DIM)
+            surface.blit(lab, lab.get_rect(midleft=(box.left + 56, y)))
+            v = self.fonts.text(value, 14, TEXT, bold=True, mono=True)
+            surface.blit(v, v.get_rect(midright=(box.right - 56, y)))
+            y += 27
+        hint = self.fonts.text("R: replay this seed     N: new game     Esc: quit", 13, TEXT_FAINT)
+        surface.blit(hint, hint.get_rect(center=(box.centerx, box.bottom - 30)))
+
+    def _draw_help(self, surface) -> None:
+        box = self._overlay_panel(surface, 780, 500)
+        cfg = self.game.config
+        t = self.fonts.text("Defend the network", 28, TEXT, bold=True)
+        surface.blit(t, (box.left + 40, box.top + 30))
+        sub = self.fonts.text(
+            "Packets enter on the left and travel through two layers of routers to the servers on the right.",
+            14,
+            TEXT_DIM,
+        )
+        surface.blit(sub, (box.left + 40, box.top + 72))
+
+        y = box.top + 112
+        goals = [
+            (PacketKind.NORMAL, "Deliver to any working server", "+1"),
+            (PacketKind.PRIORITY, f"Deliver within {cfg.priority_deadline * cfg.tick_seconds:g} s of spawning (hollow when late)", "+3 / +1"),
+            (PacketKind.MALICIOUS, "Keep away from servers: send to Q or purge", "+1  /  −5 and −1 integrity"),
+        ]
+        for kind, text, pts in goals:
+            cy = y + 10
+            shapes.packet(surface, kind, (box.left + 50, cy), 15)
+            name = self.fonts.text(PACKET_NAMES[kind], 15, PACKET_COLORS[kind], bold=True)
+            surface.blit(name, name.get_rect(midleft=(box.left + 70, cy)))
+            desc = self.fonts.text(text, 14, TEXT)
+            surface.blit(desc, desc.get_rect(midleft=(box.left + 160, cy)))
+            p = self.fonts.text(pts, 14, TEXT_DIM, mono=True)
+            surface.blit(p, p.get_rect(midright=(box.right - 40, cy)))
+            y += 32
+
+        y += 10
+        rules = [
+            ("Gates", "Each router sends every packet the way its gate points. Click it to point at the next output."),
+            ("Overheat", f"A server whose buffer reaches {cfg.server_buffer}/{cfg.server_buffer} crashes for {cfg.crash_ticks * cfg.tick_seconds:g} s and loses everything. Spread the load."),
+            ("Purge", "Right-click a router: destroys red packets inside it and on the links leading into it."),
+            ("Heat", f"A purge heats the neighbouring routers: while hot they run at half speed. Recharge: {cfg.purge_cooldown * cfg.tick_seconds:g} s."),
+            ("Quarantine", f"Q holds {cfg.quarantine_capacity} red packets and destroys one every {cfg.quarantine_destroy_ticks * cfg.tick_seconds:g} s. When full, red breaks through."),
+            ("Goal", f"Survive {cfg.n_waves} waves. Every red packet that gets through costs 1 integrity; at 0 the network is lost."),
+        ]
+        for head, text in rules:
+            surface.blit(self.fonts.text(head, 14, ACCENT, bold=True), (box.left + 40, y))
+            surface.blit(self.fonts.text(text, 14, TEXT), (box.left + 150, y))
+            y += 28
+
+        y += 14
+        controls = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed"
+        surface.blit(self.fonts.text(controls, 13, TEXT_DIM), (box.left + 40, y))
+        start = self.fonts.text("Press Space or click to play", 16, OK, bold=True)
+        surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))
