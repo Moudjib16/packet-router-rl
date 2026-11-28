@@ -9,6 +9,7 @@ glide smoothly between cells.
 from __future__ import annotations
 
 import math
+import random
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -73,11 +74,32 @@ class _Popup:
 
 @dataclass
 class _Effect:
-    kind: str  # "purge", "toggle", "flash"
+    kind: str  # "purge", "toggle", "flash", "deny"
     target: str  # node name
     color: Color
     t0: float
     duration: float
+
+
+@dataclass
+class _Particle:
+    x: float
+    y: float
+    vx: float
+    vy: float
+    t0: float
+    life: float
+    color: Color
+    size: float
+    spin: float
+
+
+# Screen shake (Eiserloh's trauma model): events add trauma, shake = trauma^2.
+TRAUMA_DECAY = 1.6  # trauma lost per second (real time, so it decays while paused)
+SHAKE_MAX = (12.0, 8.0)  # pixels on the 1280x720 canvas at trauma 1
+TRAUMA = {"purge": 0.3, "leak": 0.5, "crash": 0.7, "lost_game": 1.0}
+PARTICLE_DRAG = 5.0  # 1/s
+MAX_PARTICLES = 400
 
 
 def _smooth(t: float) -> float:
@@ -107,8 +129,11 @@ EVENT_SOUNDS: dict[EventKind, str] = {
 
 
 class Renderer:
-    def __init__(self, game: Game, sfx: Sfx | None = None) -> None:
+    def __init__(self, game: Game, sfx: Sfx | None = None, shake: float = 1.0) -> None:
         self.sfx = sfx
+        self.shake_strength = shake  # 0 turns screen shake off
+        self.shake: tuple[int, int] = (0, 0)  # canvas offset to apply when presenting
+        self._rng = random.Random(0)  # visual effects only, never the game
         self.fonts = Fonts()
         self.layout = Layout.build(game.config.link_length)
         self._grid = self._make_grid()
@@ -129,6 +154,14 @@ class Renderer:
         self._started_wave = -1
         self._ended = game.done
         self._warned: set[tuple[int, int]] = set()  # (start, entry) of announced bursts
+        self._particles: list[_Particle] = []
+        self._pulses: dict[str, tuple[Color, float]] = {}  # card name -> (colour, start)
+        self._pip_losses: list[tuple[int, float]] = []  # (pip index, start)
+        self._shown_integrity = game.integrity
+        self._trauma = 0.0
+        self._shake_t = 0.0
+        self._last_draw: float | None = None
+        self.shake = (0, 0)
 
     def on_tick(self, events: list[Event], now: float) -> None:
         self._prev = self._cur
@@ -143,7 +176,54 @@ class Renderer:
                 self._sound("ddos_warning", now)
         if self.game.done and not self._ended:
             self._ended = True
-            self._sound("win" if self.game.outcome is Outcome.WON else "lose", now)
+            won = self.game.outcome is Outcome.WON
+            self._sound("win" if won else "lose", now)
+            if not won:
+                self.add_trauma(TRAUMA["lost_game"])
+
+    def add_trauma(self, amount: float) -> None:
+        """Hits add trauma; they never reset it."""
+        self._trauma = min(1.0, self._trauma + amount)
+
+    def deny(self, router: int, now: float) -> None:
+        """Feedback for a purge that is still recharging."""
+        name = topo.ROUTERS[router]
+        left = self.game.purge_cooldown_left(router) * self.game.config.tick_seconds
+        self._effects.append(_Effect("deny", name, DANGER, now, 0.35))
+        self._popups.append(_Popup(f"recharging {left:0.1f}s", TEXT_DIM, self._popup_anchor(name), now))
+        self._sound("deny", now)
+
+    def _burst(
+        self,
+        pos: Point,
+        n: int,
+        colors: tuple[Color, ...],
+        now: float,
+        speed: float,
+        life: float,
+        size: float,
+        spread: float = math.tau,
+        heading: float = 0.0,
+    ) -> None:
+        """Spawn ``n`` shards flying out of ``pos`` (within ``spread`` radians of ``heading``)."""
+        rng = self._rng
+        for _ in range(n):
+            angle = heading + rng.uniform(-spread / 2, spread / 2)
+            v = speed * rng.uniform(0.4, 1.0)
+            self._particles.append(
+                _Particle(
+                    x=pos[0],
+                    y=pos[1],
+                    vx=v * math.cos(angle),
+                    vy=v * math.sin(angle),
+                    t0=now,
+                    life=life * rng.uniform(0.6, 1.0),
+                    color=rng.choice(colors),
+                    size=size * rng.uniform(0.6, 1.0),
+                    spin=rng.uniform(-9, 9),
+                )
+            )
+        del self._particles[:-MAX_PARTICLES]
 
     def _sound(self, name: str, now: float) -> None:
         if self.sfx is not None:
@@ -183,6 +263,7 @@ class Renderer:
     def _react(self, events: list[Event], now: float) -> None:
         points: dict[str, int] = defaultdict(int)
         sounds: dict[str, None] = {}  # one sound per kind per batch, in event order
+        trauma = 0.0  # strongest hit of the batch: a burst of leaks shakes once
         for e in events:
             if e.points:
                 points[e.node] += e.points
@@ -191,14 +272,29 @@ class Renderer:
                 sounds[EVENT_SOUNDS[k]] = None
             if k is EventKind.PURGE:
                 self._effects.append(_Effect("purge", e.node, FIREWALL, now, 0.5))
+                trauma = max(trauma, TRAUMA["purge"])
+            elif k is EventKind.PURGED:
+                pos = self._cur.get(e.pid, self.layout.node[e.node])
+                self._burst(pos, 7, (PACKET_COLORS[PacketKind.MALICIOUS], FIREWALL), now, 150, 0.5, 6)
             elif k is EventKind.TOGGLE:
                 self._effects.append(_Effect("toggle", e.node, ACCENT, now, 0.25))
+            elif k in (EventKind.DELIVERED, EventKind.PRIORITY_ON_TIME, EventKind.PRIORITY_LATE):
+                color = PACKET_COLORS[PacketKind.PRIORITY] if k is EventKind.PRIORITY_ON_TIME else OK
+                self._pulses[e.node] = (color, now)
+            elif k is EventKind.QUARANTINED:
+                self._pulses[e.node] = (FIREWALL, now)
             elif k is EventKind.LEAKED:
                 self._effects.append(_Effect("flash", e.node, DANGER, now, 0.7))
-                self._leak_t0 = now
+                if now - self._leak_t0 > 0.4:  # at most 2.5 red edge flashes per second
+                    self._leak_t0 = now
+                rect = self.layout.cards[e.node]
+                self._burst((rect.left, rect.centery), 12, (DANGER, HOT), now, 220, 0.6, 7, spread=2.4, heading=math.pi)
+                trauma = max(trauma, TRAUMA["leak"])
             elif k is EventKind.SERVER_CRASH:
                 self._effects.append(_Effect("flash", e.node, DANGER, now, 1.2))
                 self._popups.append(_Popup("CRASH", DANGER, self._popup_anchor(e.node), now))
+                self._burst(self.layout.cards[e.node].center, 30, (DANGER, HOT, TEXT), now, 260, 0.9, 8)
+                trauma = max(trauma, TRAUMA["crash"])
             elif k is EventKind.SERVER_RECOVERED:
                 self._popups.append(_Popup("ONLINE", OK, self._popup_anchor(e.node), now))
             elif k is EventKind.DDOS_BURST:
@@ -213,6 +309,12 @@ class Renderer:
                 self._popups.append(_Popup(text, color, self._popup_anchor(node), now))
         if self.sfx is not None:
             self.sfx.play_all(sounds, now)
+        if trauma:
+            self.add_trauma(trauma)
+        integrity = self.game.integrity
+        if integrity < self._shown_integrity:
+            self._pip_losses.extend((i, now) for i in range(integrity, self._shown_integrity))
+        self._shown_integrity = integrity
 
     def _start_banner(self, wave: int, now: float) -> None:
         cfg = self.game.config
@@ -240,6 +342,7 @@ class Renderer:
         hover: int | None = None,
         show_help: bool = False,
     ) -> None:
+        self._update_shake(now)
         # Hovering a router previews what a click would do.
         preview = None
         if hover is not None and not show_help and not self.game.done:
@@ -259,6 +362,8 @@ class Renderer:
         for server in self.game.servers:
             self._draw_server(surface, server, now)
         self._draw_quarantine(surface, now)
+        self._draw_card_pulses(surface, now)
+        self._draw_particles(surface, now)
         self._draw_effects(surface, now)
         self._draw_popups(surface, now)
         self._draw_hud(surface, now, paused, speed)
@@ -270,6 +375,21 @@ class Renderer:
             self._draw_help(surface)
         elif hover is not None:
             self._draw_tooltip(surface, self.game.routers[hover])
+
+    def _update_shake(self, now: float) -> None:
+        dt = 0.0 if self._last_draw is None else max(0.0, min(0.1, now - self._last_draw))
+        self._last_draw = now
+        self._trauma = max(0.0, self._trauma - TRAUMA_DECAY * dt)
+        amount = self._trauma * self._trauma * self.shake_strength
+        if amount <= 0:
+            self.shake = (0, 0)
+            return
+        self._shake_t += dt * 30.0
+        # Summed sines at unrelated rates: a smooth wobble, not per-frame noise.
+        self.shake = (
+            round(SHAKE_MAX[0] * amount * math.sin(self._shake_t * 1.7)),
+            round(SHAKE_MAX[1] * amount * math.sin(self._shake_t * 2.3)),
+        )
 
     # background ----------------------------------------------------------------
     def _make_grid(self) -> pygame.Surface:
@@ -599,6 +719,10 @@ class Renderer:
             elif fx.kind == "toggle":
                 c = self.layout.node[fx.target]
                 shapes.ring(surface, c, ROUTER_RADIUS + 3 + 6 * t, lerp_color(BG, ACCENT, fade), 2)
+            elif fx.kind == "deny":
+                x, y = self.layout.node[fx.target]
+                wobble = math.sin(t * 40) * 4 * fade
+                shapes.ring(surface, (x + wobble, y), ROUTER_RADIUS + 7, lerp_color(BG, DANGER, fade), 3)
             elif fx.kind == "flash":
                 if fx.target in self.layout.cards:
                     rect = self.layout.cards[fx.target]
@@ -613,6 +737,36 @@ class Renderer:
         if 0 <= leak < 1:
             self._vignette.set_alpha(int(255 * (1 - leak)))
             surface.blit(self._vignette, (0, 0))
+
+    def _draw_card_pulses(self, surface, now: float) -> None:
+        """A card's outline swells briefly when it receives a packet."""
+        tick = self.game.tick
+        for name, (color, t0) in list(self._pulses.items()):
+            t = (now - t0) / 0.3
+            if not 0 <= t < 1:
+                del self._pulses[name]
+                continue
+            if name != topo.QUARANTINE and self.game.servers[topo.SERVERS.index(name)].is_crashed(tick):
+                continue
+            grow = round(8 * _smooth(t))
+            rect = self.layout.cards[name].inflate(grow, grow)
+            shapes.rounded_rect(surface, rect, lerp_color(BG, color, 0.8 * (1 - t)), 14, width=2)
+
+    def _draw_particles(self, surface, now: float) -> None:
+        alive = []
+        for p in self._particles:
+            t = now - p.t0
+            if not 0 <= t < p.life:
+                continue
+            alive.append(p)
+            k = (1 - math.exp(-PARTICLE_DRAG * t)) / PARTICLE_DRAG  # distance travelled under drag
+            x, y = p.x + p.vx * k, p.y + p.vy * k
+            fade = 1 - t / p.life
+            r = p.size * (0.4 + 0.6 * fade) / 2
+            a = p.spin * t
+            pts = [(x + r * math.cos(a + i * math.tau / 3), y + r * math.sin(a + i * math.tau / 3)) for i in range(3)]
+            shapes.polygon(surface, pts, lerp_color(BG, p.color, fade))
+        self._particles = alive
 
     def _draw_popups(self, surface, now: float) -> None:
         alive = []
@@ -730,6 +884,16 @@ class Renderer:
                 shapes.rounded_rect(surface, pip, color, 3)
             else:
                 shapes.rounded_rect(surface, pip, CELL_EDGE, 3, width=1)
+        alive = []
+        for i, t0 in self._pip_losses:  # a lost pip bursts outwards and fades
+            t = (now - t0) / 0.7
+            if not 0 <= t < 1 or i >= cfg.integrity:
+                continue
+            alive.append((i, t0))
+            pip = pygame.Rect(round(integ_x + i * step), 28, pip_w, 22)
+            grow = round(10 * _smooth(t))
+            shapes.translucent_rect(surface, pip.inflate(grow, grow), DANGER, int(230 * (1 - t)), 4)
+        self._pip_losses = alive
 
     def _draw_footer(self, surface) -> None:
         pygame.draw.line(surface, BORDER, (0, FOOTER_TOP), (WIDTH, FOOTER_TOP))

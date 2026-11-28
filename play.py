@@ -4,6 +4,7 @@
     uv run play.py --seed 42       # replayable traffic
     uv run play.py --speed 0.5     # start slower
     uv run play.py --mute          # start with sound off
+    uv run play.py --no-shake      # no screen shake
 
 Controls
     Left-click a router  / 1-6           toggle its gate
@@ -42,16 +43,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=None, help="traffic seed (random if omitted)")
     parser.add_argument("--speed", type=float, default=1.0, choices=SPEEDS, help="starting game speed")
     parser.add_argument("--mute", action="store_true", help="start with sound off (M toggles it)")
+    parser.add_argument("--no-shake", action="store_true", help="turn screen shake off")
     return parser.parse_args(argv)
 
 
 class PlaySession:
-    def __init__(self, seed: int | None, speed: float, mute: bool = False) -> None:
+    def __init__(self, seed: int | None, speed: float, mute: bool = False, shake: bool = True) -> None:
         self.window = Window("Packet Router: Cyber Defense")
         self.sfx = Sfx(muted=mute)
         self.config = GameConfig()
         self.game = Game(self.config, seed=self._seed_or_random(seed))
-        self.renderer = Renderer(self.game, sfx=self.sfx)
+        self.renderer = Renderer(self.game, sfx=self.sfx, shake=1.0 if shake else 0.0)
         self.speed_index = SPEEDS.index(speed)
         self.paused = False
         self.show_help = True  # start on the help screen
@@ -76,7 +78,8 @@ class PlaySession:
     # ------------------------------------------------------------------ input
     def act(self, router: int, purge: bool) -> None:
         if purge:
-            self.game.purge(router)
+            if not self.game.purge(router) and not self.game.done:
+                self.renderer.deny(router, pygame.time.get_ticks() / 1000.0)
         else:
             self.game.toggle(router)
 
@@ -171,13 +174,13 @@ class PlaySession:
                 hover=hover,
                 show_help=self.show_help,
             )
-            self.window.present()
+            self.window.present(self.renderer.shake)
         pygame.quit()
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    PlaySession(args.seed, args.speed, args.mute).run()
+    PlaySession(args.seed, args.speed, args.mute, not args.no_shake).run()
 
 
 if __name__ == "__main__":

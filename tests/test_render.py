@@ -102,3 +102,56 @@ def test_ddos_warning_is_announced_once_before_the_burst():
     assert (burst.start, burst.entry) in renderer._warned
     flashes = [fx for fx in renderer._effects if fx.target == topo.ENTRIES[burst.entry]]
     assert len(flashes) == 1
+
+
+def _leak_into_s1(game):
+    """Put a red packet at the end of R4 -> S1 and run until it reaches the server."""
+    from helpers import R, link, packet
+
+    link(game, "R4", "S1").cells[-1] = packet(R)
+    return game.step()
+
+
+def test_shake_settles_back_to_rest_and_can_be_turned_off():
+    from packet_router_rl.render.renderer import TRAUMA_DECAY
+
+    game = Game(GameConfig(), seed=0)
+    renderer = Renderer(game)
+    renderer.on_tick(_leak_into_s1(game), 0.0)
+    assert game.integrity == GameConfig().integrity - 1
+    canvas = pygame.Surface((WIDTH, HEIGHT))
+    shakes = []
+    t = 0.0
+    while t < 1 / TRAUMA_DECAY + 0.05:
+        renderer.draw(canvas, 0.0, t)
+        shakes.append(renderer.shake)
+        t += 1 / 60
+    assert any(s != (0, 0) for s in shakes)
+    assert renderer.shake == (0, 0) and renderer._trauma == 0.0
+
+    calm = Renderer(Game(GameConfig(), seed=0), shake=0.0)
+    calm.on_tick(_leak_into_s1(calm.game), 0.0)
+    for i in range(30):
+        calm.draw(canvas, 0.0, i / 60)
+        assert calm.shake == (0, 0)
+
+
+def test_effects_record_pip_loss_and_expire_without_touching_the_game():
+    from helpers import R, ROUTER, link, packet
+
+    game = Game(GameConfig(), seed=0)
+    renderer = Renderer(game)
+    renderer.on_tick(_leak_into_s1(game), 0.0)
+    assert [i for i, _ in renderer._pip_losses] == [game.integrity]
+
+    link(game, "R1", "R4").cells[1] = packet(R)
+    game.purge(ROUTER["R4"])
+    renderer.sync(0.1)
+    assert renderer._particles  # shards for the purged packet
+    renderer.deny(ROUTER["R4"], 0.1)  # recharging: feedback only
+    assert not game.can_purge(ROUTER["R4"])
+
+    canvas = pygame.Surface((WIDTH, HEIGHT))
+    renderer.draw(canvas, 0.0, 0.2)
+    renderer.draw(canvas, 0.0, 5.0)
+    assert not renderer._particles and not renderer._pip_losses and not renderer._pulses

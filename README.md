@@ -40,7 +40,7 @@ uv sync
 
 ### Playing
 
-`uv run play.py [--seed N] [--speed 0.5] [--mute]`. The same seed always gives the same traffic, whatever you do.
+`uv run play.py [--seed N] [--speed 0.5] [--mute] [--no-shake]`. The same seed always gives the same traffic, whatever you do.
 
 | Input | Action |
 |---|---|

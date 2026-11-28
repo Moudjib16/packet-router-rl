@@ -68,11 +68,15 @@ class Window:
         v = self._view
         return ((pos[0] - v.x) * WIDTH / v.w, (pos[1] - v.y) * HEIGHT / v.h)
 
-    def present(self) -> None:
-        if self._view.size == (WIDTH, HEIGHT) and self._view.topleft == (0, 0):
-            self.screen.blit(self.canvas, (0, 0))
-        else:
+    def present(self, offset: tuple[int, int] = (0, 0)) -> None:
+        """Show the canvas, moved by ``offset`` canvas pixels (screen shake)."""
+        v = self._view
+        dx, dy = round(offset[0] * v.w / WIDTH), round(offset[1] * v.h / HEIGHT)
+        if (dx, dy) != (0, 0) or v.topleft != (0, 0):
             self.screen.fill(BG)
-            scaled = pygame.transform.smoothscale(self.canvas, self._view.size)
-            self.screen.blit(scaled, self._view.topleft)
+        if v.size == (WIDTH, HEIGHT):
+            self.screen.blit(self.canvas, (v.x + dx, v.y + dy))
+        else:
+            scaled = pygame.transform.smoothscale(self.canvas, v.size)
+            self.screen.blit(scaled, (v.x + dx, v.y + dy))
         pygame.display.flip()

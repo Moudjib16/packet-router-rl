@@ -56,6 +56,8 @@ def test_mouse_and_keys_control_routers(session):
     assert r4.target == "S2"
     session.on_click(click(session, "R4", 3))
     assert not session.game.can_purge(r4.index)
+    session.on_click(click(session, "R4", 3))  # still recharging: denied, with feedback
+    assert any(fx.kind == "deny" for fx in session.renderer._effects)
 
     r2 = session.game.routers[1]
     session.on_key(key(pygame.K_AMPERSAND, scancode=pygame.KSCAN_2))  # AZERTY "2" key
