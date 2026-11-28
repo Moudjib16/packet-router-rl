@@ -35,7 +35,10 @@ class GameConfig:
 
     # --- servers (S1, S2, S3) ---------------------------------------------
     server_buffer: int = 10  # a server crashes when its buffer reaches this
-    server_service_ticks: tuple[int, int, int] = (2, 3, 4)  # ticks per packet
+    # Ticks per packet. The first design had (2, 3, 4); with it, sending every
+    # packet to S1 never overloaded it, so the overheat trap did not exist
+    # (see docs/GAME_PLAN.md, section 4).
+    server_service_ticks: tuple[int, int, int] = (3, 4, 6)
     crash_ticks: int = 50
 
     # --- quarantine -------------------------------------------------------
@@ -46,7 +49,7 @@ class GameConfig:
     # Spawn probability per entry per tick, interpolated linearly from the
     # first wave to the last one.
     spawn_rate_first: float = 0.06
-    spawn_rate_last: float = 0.25
+    spawn_rate_last: float = 0.20
     # Packet mix (green, yellow, red), interpolated linearly the same way.
     mix_first: tuple[float, float, float] = (0.85, 0.15, 0.00)
     mix_last: tuple[float, float, float] = (0.50, 0.15, 0.35)

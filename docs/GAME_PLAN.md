@@ -50,7 +50,7 @@ Everything in the project brief is implemented as written. These are the points 
 | Red packet at a crashed server | Still a leak | One simple rule: red reaching a server = leak |
 | Valid packets in the buffer when a server crashes | Each counts as **lost** (−1) on top of the −5 crash | Every packet ends with exactly one outcome |
 | Valid packet sent to Q | Lost at once, takes no Q slot | Q capacity is for red packets |
-| Red packet spawning on a full entry link | Dropped, 0 points | Only valid losses are penalised by the brief |
+| Red packet spawning on a full entry link | **Attack traffic retries**: it waits in a backlog at the entry and enters as soon as there is room (before new packets). A valid packet finding the entry full is lost (−1) | First version dropped red packets for free; the balance pass showed this made congestion a free weapon against DDoS (§4). Retrying also lets a burst crowd out real traffic, as a real DDoS does |
 | DDoS burst timing | 1 red packet per tick for 8 ticks from one entry; 1 burst in wave 4 rising to 3 in wave 10 | "8 in a row" |
 | Purge with no red packet nearby | Allowed (costs heat and cooldown) | Keeps the action always valid when recharged |
 | Which routers are "neighbours"? | Routers joined by a link (R1 ↔ R4, R5 …) | Matches the network drawing |
@@ -68,10 +68,10 @@ Actions (toggle / purge) are applied first, then the tick is resolved **downstre
 4. Middle links advance.
 5. Layer-1 routers forward, then pull.
 6. Entry links advance.
-7. New packets spawn on entry links (lost if cell 0 is taken).
+7. Waiting red packets enter their entry link if cell 0 is free, then new packets spawn (valid ones are lost if cell 0 is taken, red ones wait).
 8. Heat decays by 1; the game checks for win or loss.
 
-Minimum trip: 4 cells + router + 4 cells + router + 4 cells + server ≈ 14 ticks (1.4 s), well inside the 60-tick yellow deadline.
+Minimum trip: a packet spawned at tick 0 enters a server buffer at tick 14, then waits for its service time (S1: delivered at tick 17), well inside the 60-tick yellow deadline.
 
 ## 3. Tasks
 
@@ -111,7 +111,34 @@ All numbers live in `game/config.py`. A good balance means:
 - random clicking loses;
 - a simple scripted strategy survives several waves but rarely all ten, which leaves room for the RL agent to do better.
 
-Results of the balance pass will be recorded here.
+### Results (20 seeds each, final defaults)
+
+Scripted strategies used only for balancing (not the project's rule-based agent): *prioritised* does the single most urgent action per tick; *unlimited* may toggle several gates per tick; *aggressive* also purges whenever Q is under pressure.
+
+| Strategy | Wins | Mean wave reached | Score | Valid delivered | Red blocked |
+|---|---|---|---|---|---|
+| idle | 0/20 | 3.5 | 198 | 97.3% | 0% |
+| random | 0/20 | 4.0 | 72 | 65.2% | 29.9% |
+| prioritised, 1 action/tick | 0/20 | 7.8 | 785 | 89.9% | 93.3% |
+| scripted, unlimited | 0/20 | 8.5 | 1067 | 98.9% | 94.8% |
+| aggressive, unlimited | 1/20 | 9.4 | 1290 | 99.0% | 96.4% |
+
+The game is hard but beatable, and there is a wide gap between random play and good play, which leaves room for the RL agent.
+
+### Changes made by the balance pass
+
+| Setting | First value | Final value | Reason |
+|---|---|---|---|
+| `server_service_ticks` | (2, 3, 4) | **(3, 4, 6)** | With (2, 3, 4), valid traffic peaks at ~0.39 packets/tick while S1 alone serves 0.5, so "always send to S1" never crashed it (0.1 crashes per game) and the overheat trap did not exist. With (3, 4, 6), always-S1 crashes 4.7 times per game and scores 28% less (931 vs 1290), while balanced routing is unaffected (0 crashes). |
+| `spawn_rate_last` | 0.25 | **0.20** | At 0.25 the best scripted strategy never won (0/20, mean wave 9.0); at 0.20 a strong strategy wins sometimes. |
+| Red packet at a full entry | dropped | **waits and retries** | With dropping, the heat slowdown *helped* the player: hot routers backed traffic up and ~14 red packets per game vanished for free. With retries, nothing vanishes for free, and turning the slowdown off no longer changes the outcome (mean wave 9.4 in both cases), so heat is a real trade-off: it costs valid packets at full entries and slows red arrivals into Q. |
+
+Everything else is as in the project brief. Each value is a single line in `game/config.py` if the team prefers the original numbers.
+
+### Known limits (for the report)
+
+- Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.
+- Leaks, not crashes or congestion, are what ends good games: 10 integrity against ~400 red packets per game means a winning player blocks about 98% of them.
 
 ## 5. Later phases (not part of this one)
 

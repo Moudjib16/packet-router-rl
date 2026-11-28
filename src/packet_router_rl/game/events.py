@@ -17,14 +17,13 @@ class EventKind(IntEnum):
     PURGED = 4  # red packet destroyed by a purge
     LEAKED = 5  # red packet reached a server or breached a full Q (-1 integrity)
     LOST = 6  # green/yellow packet lost (see LossReason)
-    DROPPED = 7  # red packet could not enter a full entry link (no points)
     # other events
-    SERVER_CRASH = 8
-    SERVER_RECOVERED = 9
-    TOGGLE = 10
-    PURGE = 11
-    WAVE_START = 12
-    DDOS_BURST = 13
+    SERVER_CRASH = 7
+    SERVER_RECOVERED = 8
+    TOGGLE = 9
+    PURGE = 10
+    WAVE_START = 11
+    DDOS_BURST = 12
 
 
 # Events that end a packet's life (or, for LEAKED/QUARANTINED, settle its score).
@@ -37,7 +36,6 @@ OUTCOME_EVENTS = frozenset(
         EventKind.PURGED,
         EventKind.LEAKED,
         EventKind.LOST,
-        EventKind.DROPPED,
     }
 )
 

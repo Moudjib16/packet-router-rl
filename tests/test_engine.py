@@ -19,10 +19,12 @@ def kinds(events):
 
 
 # --------------------------------------------------------------- movement
-def test_green_packet_travels_to_s1_in_16_ticks():
-    # 4 entry cells + R1 + 4 cells + R4 + 4 cells + arrival + 2 ticks of service
+def test_green_packet_travel_time_to_s1():
+    # Spawned at tick 0: 4 entry cells, R1, 4 cells, R4, 4 cells -> enters S1's
+    # buffer at tick 14, then S1 needs its service time.
     game = game_with({0: [(0, G)]})
-    run(game, 16)
+    delivered_at = 14 + game.config.server_service_ticks[0]
+    run(game, delivered_at)
     assert game.counts[EventKind.DELIVERED] == 0
     events = game.step()
     assert EventKind.DELIVERED in kinds(events)
@@ -67,15 +69,39 @@ def test_merging_two_entries_into_one_router_builds_congestion():
     separate = game_with(traffic)  # R1 -> R4 and R2 -> R5: no shared router
     run(separate, 80)
     assert separate.losses[LossReason.ENTRY_FULL] == 0
-    assert separate.counts[EventKind.DROPPED] == 0
+    assert not separate.backlog[1]
 
     merged = game_with(traffic)
     merged.toggle(ROUTER["R1"])  # R1 -> R5: R5 now gets two packets per tick
     events = run(merged, 80)
-    assert merged.losses[LossReason.ENTRY_FULL] > 10
-    assert merged.counts[EventKind.DROPPED] > 10
-    assert {e.node for e in events if e.kind in (EventKind.LOST, EventKind.DROPPED)
-            and e.reason in (None, LossReason.ENTRY_FULL)} <= {"E1", "E2"}
+    entry_losses = [e for e in events if e.reason is LossReason.ENTRY_FULL]
+    assert len(entry_losses) > 10 and {e.node for e in entry_losses} == {"E1"}
+    assert len(merged.backlog[1]) > 10  # red packets wait instead of vanishing
+
+
+def test_red_packets_retry_at_a_full_entry_while_valid_ones_are_lost():
+    game = game_with({0: [(0, R), (1, G)], 1: [(0, G)]})
+    entry1, entry2 = link(game, "E1", "R1"), link(game, "E2", "R2")
+    blockers = [packet(G), packet(G)]
+    entry1.cells[1], entry2.cells[1] = blockers
+    entry1.cells[0], entry2.cells[0] = packet(G), packet(G)
+    # Hold both queues still for one tick: the routers are full and cannot pull.
+    entry1.cells[2:] = [packet(G), packet(G)]
+    entry2.cells[2:] = [packet(G), packet(G)]
+    for name in ("R1", "R2"):
+        game.routers[ROUTER[name]].slot = packet(G)
+        game.routers[ROUTER[name]].next_forward_at = 5
+    game.step()  # tick 0: both entries are full
+    assert len(game.backlog[0]) == 1 and game.losses[LossReason.ENTRY_FULL] == 1
+    red = game.backlog[0][0]
+    run(game, 5)  # tick 1's green packet at E1 is lost too: the red one is ahead
+    assert game.losses[LossReason.ENTRY_FULL] == 2
+    for _ in range(10):
+        if not game.backlog[0]:
+            break
+        game.step()
+    assert not game.backlog[0]
+    assert any(p is red for p, _, _ in game.packets_in_network())
 
 
 def test_router_pulls_round_robin_from_its_inputs():
@@ -113,10 +139,12 @@ def test_toggle_redirects_the_packet_inside_the_router():
 
 
 # ---------------------------------------------------------------- servers
-@pytest.mark.parametrize(("server", "service"), [("S1", 2), ("S2", 3), ("S3", 4)])
-def test_server_processing_rate(server, service):
+@pytest.mark.parametrize("server", ["S1", "S2", "S3"])
+def test_server_processing_rate(server):
     game = game_with()
     s = game.servers[SERVER[server]]
+    service = game.config.server_service_ticks[SERVER[server]]
+    assert s.service_ticks == service
     s.buffer.extend(packet(G) for _ in range(5))
     run(game, 5 * service - 1)
     assert game.counts[EventKind.DELIVERED] == 4
@@ -128,7 +156,7 @@ def test_priority_deadline():
     game = game_with()
     s1 = game.servers[SERVER["S1"]]
     s1.buffer.extend([packet(Y, spawn_tick=0), packet(Y, spawn_tick=-100)])
-    run(game, 4)
+    run(game, 2 * s1.service_ticks)
     assert game.counts[EventKind.PRIORITY_ON_TIME] == 1
     assert game.counts[EventKind.PRIORITY_LATE] == 1
     assert game.score == 3 + 1
@@ -260,8 +288,9 @@ def _random_game(seed: int):
 
         outcomes = sum(game.counts[k] for k in OUTCOME_EVENTS)
         in_network = sum(1 for _ in game.packets_in_network())
+        waiting = sum(len(b) for b in game.backlog)
         valid_in_servers = sum(p.kind.is_valid for s in game.servers for p in s.buffer)
-        assert outcomes + in_network + valid_in_servers == sum(game.spawned.values())
+        assert outcomes + in_network + waiting + valid_in_servers == sum(game.spawned.values())
     return game, all_events
 
 

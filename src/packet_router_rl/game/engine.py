@@ -13,7 +13,7 @@ actions applied just before it. ``Game`` never imports pygame.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, deque
 from enum import Enum, IntEnum
 from typing import Iterator, NamedTuple
 
@@ -96,6 +96,8 @@ class Game:
             for i, name in enumerate(topo.SERVERS)
         ]
         self.quarantine = Quarantine(cfg.quarantine_capacity, cfg.quarantine_destroy_ticks)
+        # Red packets waiting to enter each entry link (attack traffic retries).
+        self.backlog: list[deque[Packet]] = [deque() for _ in topo.ENTRIES]
 
         # Statistics for the HUD, the evaluation and the tests.
         self.spawned: Counter[PacketKind] = Counter()
@@ -335,6 +337,16 @@ class Game:
                     break
 
     def _spawn(self, t: int) -> None:
+        """New packets enter the entry links.
+
+        Attack traffic retries: a red packet that finds its entry link full waits
+        in the entry's backlog and enters as soon as cell 0 is free (before any new
+        packet). A valid packet that finds the entry full is lost.
+        """
+        for backlog, link_id in zip(self.backlog, _ENTRY_LINKS):
+            cells = self.links[link_id].cells
+            if backlog and cells[0] is None:
+                cells[0] = backlog.popleft()
         for entry, kind in self.schedule.at(t):
             packet = Packet(self._next_pid, kind, t, entry)
             self._next_pid += 1
@@ -342,10 +354,10 @@ class Game:
             cells = self.links[_ENTRY_LINKS[entry]].cells
             if cells[0] is None:
                 cells[0] = packet
-            elif kind.is_valid:
-                self._emit(EventKind.LOST, topo.ENTRIES[entry], packet, LossReason.ENTRY_FULL)
+            elif kind is PacketKind.MALICIOUS:
+                self.backlog[entry].append(packet)
             else:
-                self._emit(EventKind.DROPPED, topo.ENTRIES[entry], packet)
+                self._emit(EventKind.LOST, topo.ENTRIES[entry], packet, LossReason.ENTRY_FULL)
 
     # ---------------------------------------------------------------- scoring
     def _emit(
