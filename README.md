@@ -40,7 +40,7 @@ uv sync
 
 ### Playing
 
-`uv run play.py [--seed N] [--speed 0.5]`. The same seed always gives the same traffic, whatever you do.
+`uv run play.py [--seed N] [--speed 0.5] [--mute]`. The same seed always gives the same traffic, whatever you do.
 
 | Input | Action |
 |---|---|
@@ -48,11 +48,14 @@ uv sync
 | Right-click a router, or Shift + 1–6 | Purge |
 | Space or P | Pause (you can still act while paused) |
 | Up / Down | Game speed ×0.25 … ×4 |
+| M | Mute / unmute sound |
 | H | Help |
 | R / N | Replay the same seed / new game |
 | Esc | Quit |
 
 The number keys are read by physical position, so they also work on AZERTY keyboards.
+
+Sound effects are synthesised in code when the game starts (`render/audio.py`), so there are no audio files. Without an audio device the game runs silently.
 
 ## Project structure
 

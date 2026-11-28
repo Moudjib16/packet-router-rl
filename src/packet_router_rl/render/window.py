@@ -45,6 +45,7 @@ class Window:
     def __init__(self, title: str) -> None:
         _enable_dpi_awareness()
         os.environ.setdefault("SDL_VIDEO_CENTERED", "1")
+        pygame.mixer.pre_init(44100, -16, 2, 512)  # small buffer: sounds follow clicks closely
         pygame.init()
         pygame.display.set_caption(title)
         self.screen = pygame.display.set_mode(_initial_size(), pygame.RESIZABLE)

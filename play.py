@@ -3,12 +3,14 @@
     uv run play.py                 # random traffic seed
     uv run play.py --seed 42       # replayable traffic
     uv run play.py --speed 0.5     # start slower
+    uv run play.py --mute          # start with sound off
 
 Controls
     Left-click a router  / 1-6           toggle its gate
     Right-click a router / Shift + 1-6   purge (firewall)
     Space or P                           pause / resume (you can still act while paused)
     Up / Down                            game speed
+    M                                    mute / unmute sound
     H                                    help
     R                                    replay the same seed
     N                                    new game with a new seed
@@ -25,7 +27,7 @@ import random
 import pygame
 
 from packet_router_rl.game import Game, GameConfig
-from packet_router_rl.render import Renderer, Window
+from packet_router_rl.render import Renderer, Sfx, Window
 
 SPEEDS = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)
 MAX_TICKS_PER_FRAME = 8
@@ -39,15 +41,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Play Packet Router: Cyber Defense.")
     parser.add_argument("--seed", type=int, default=None, help="traffic seed (random if omitted)")
     parser.add_argument("--speed", type=float, default=1.0, choices=SPEEDS, help="starting game speed")
+    parser.add_argument("--mute", action="store_true", help="start with sound off (M toggles it)")
     return parser.parse_args(argv)
 
 
 class PlaySession:
-    def __init__(self, seed: int | None, speed: float) -> None:
+    def __init__(self, seed: int | None, speed: float, mute: bool = False) -> None:
         self.window = Window("Packet Router: Cyber Defense")
+        self.sfx = Sfx(muted=mute)
         self.config = GameConfig()
         self.game = Game(self.config, seed=self._seed_or_random(seed))
-        self.renderer = Renderer(self.game)
+        self.renderer = Renderer(self.game, sfx=self.sfx)
         self.speed_index = SPEEDS.index(speed)
         self.paused = False
         self.show_help = True  # start on the help screen
@@ -78,6 +82,9 @@ class PlaySession:
 
     def on_key(self, event: pygame.event.Event) -> None:
         key = event.key
+        if key == pygame.K_m:
+            self.sfx.toggle_mute()
+            return
         if self.show_help:
             if key in (pygame.K_SPACE, pygame.K_h, pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_p):
                 self.show_help = False
@@ -170,7 +177,7 @@ class PlaySession:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    PlaySession(args.seed, args.speed).run()
+    PlaySession(args.seed, args.speed, args.mute).run()
 
 
 if __name__ == "__main__":

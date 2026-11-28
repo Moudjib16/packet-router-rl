@@ -19,6 +19,7 @@ from ..game import topology as topo
 from ..game.entities import PacketKind, Router, Server
 from ..game.events import Event, EventKind
 from . import shapes
+from .audio import Sfx
 from .layout import (
     FOOTER_TOP,
     HEIGHT,
@@ -89,8 +90,25 @@ def _fmt_time(seconds: float) -> str:
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
 
 
+# Sound of each event kind (deliveries share one throttled voice, see audio.py).
+EVENT_SOUNDS: dict[EventKind, str] = {
+    EventKind.TOGGLE: "toggle",
+    EventKind.PURGE: "purge",
+    EventKind.DELIVERED: "deliver",
+    EventKind.PRIORITY_LATE: "deliver",
+    EventKind.PRIORITY_ON_TIME: "priority",
+    EventKind.QUARANTINED: "quarantine",
+    EventKind.LOST: "lost",
+    EventKind.LEAKED: "leak",
+    EventKind.SERVER_CRASH: "crash",
+    EventKind.SERVER_RECOVERED: "recovered",
+    EventKind.WAVE_START: "wave",
+}
+
+
 class Renderer:
-    def __init__(self, game: Game) -> None:
+    def __init__(self, game: Game, sfx: Sfx | None = None) -> None:
+        self.sfx = sfx
         self.fonts = Fonts()
         self.layout = Layout.build(game.config.link_length)
         self._grid = self._make_grid()
@@ -109,12 +127,20 @@ class Renderer:
         self._banner: tuple[str, str, Color, float] | None = None
         self._leak_t0 = -1e9
         self._started_wave = -1
+        self._ended = game.done
 
     def on_tick(self, events: list[Event], now: float) -> None:
         self._prev = self._cur
         self._cur = self._positions()
         self._react([e for e in events if id(e) not in self._seen], now)
         self._seen.clear()
+        if self.game.done and not self._ended:
+            self._ended = True
+            self._sound("win" if self.game.outcome is Outcome.WON else "lose", now)
+
+    def _sound(self, name: str, now: float) -> None:
+        if self.sfx is not None:
+            self.sfx.play(name, now)
 
     def sync(self, now: float) -> None:
         """React to events of actions applied since the last tick (instant feedback)."""
@@ -149,10 +175,13 @@ class Renderer:
 
     def _react(self, events: list[Event], now: float) -> None:
         points: dict[str, int] = defaultdict(int)
+        sounds: dict[str, None] = {}  # one sound per kind per batch, in event order
         for e in events:
             if e.points:
                 points[e.node] += e.points
             k = e.kind
+            if k in EVENT_SOUNDS:
+                sounds[EVENT_SOUNDS[k]] = None
             if k is EventKind.PURGE:
                 self._effects.append(_Effect("purge", e.node, FIREWALL, now, 0.5))
             elif k is EventKind.TOGGLE:
@@ -175,6 +204,8 @@ class Renderer:
                 color = OK if total > 0 else (DANGER if total <= -5 else TEXT_DIM)
                 text = f"+{total}" if total > 0 else f"−{-total}"
                 self._popups.append(_Popup(text, color, self._popup_anchor(node), now))
+        if self.sfx is not None:
+            self.sfx.play_all(sounds, now)
 
     def _start_banner(self, wave: int, now: float) -> None:
         cfg = self.game.config
@@ -573,11 +604,17 @@ class Renderer:
         box = chip.get_rect(topleft=(chip_x, 14)).inflate(14, 8)
         shapes.rounded_rect(surface, box, PANEL_HI, 8)
         surface.blit(chip, chip.get_rect(center=box.center))
+        chips = []
         if paused and not game.done:
-            pz = self.fonts.text("PAUSED", 13, WARNING, bold=True)
+            chips.append(("PAUSED", WARNING))
+        if self.sfx is not None and self.sfx.muted:
+            chips.append(("MUTED", TEXT_DIM))
+        for label, color in chips:
+            pz = self.fonts.text(label, 13, color, bold=True)
             pbox = pz.get_rect(topleft=(box.right + 10, 14)).inflate(14, 8)
             shapes.rounded_rect(surface, pbox, PANEL_HI, 8)
             surface.blit(pz, pz.get_rect(center=pbox.center))
+            box = pbox
 
         bursts = game.schedule.active_bursts(game.tick)
         if bursts:
@@ -624,7 +661,7 @@ class Renderer:
         late = self.fonts.text("Late", 13, TEXT_DIM)
         surface.blit(late, late.get_rect(midleft=(x + 20, y)))
 
-        hints = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     H: help"
+        hints = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     M: mute     H: help"
         text = self.fonts.text(hints, 12, TEXT_FAINT)
         surface.blit(text, text.get_rect(midright=(WIDTH - 24, y)))
 
@@ -750,7 +787,7 @@ class Renderer:
             y += 28
 
         y += 14
-        controls = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed"
+        controls = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     M: mute"
         surface.blit(self.fonts.text(controls, 13, TEXT_DIM), (box.left + 40, y))
         start = self.fonts.text("Press Space or click to play", 16, OK, bold=True)
         surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))
