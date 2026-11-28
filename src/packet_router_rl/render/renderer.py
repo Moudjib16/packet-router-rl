@@ -128,12 +128,19 @@ class Renderer:
         self._leak_t0 = -1e9
         self._started_wave = -1
         self._ended = game.done
+        self._warned: set[tuple[int, int]] = set()  # (start, entry) of announced bursts
 
     def on_tick(self, events: list[Event], now: float) -> None:
         self._prev = self._cur
         self._cur = self._positions()
         self._react([e for e in events if id(e) not in self._seen], now)
         self._seen.clear()
+        game = self.game
+        for burst in game.schedule.upcoming_bursts(game.tick, game.config.ddos_warning_ticks):
+            if (burst.start, burst.entry) not in self._warned:
+                self._warned.add((burst.start, burst.entry))
+                self._effects.append(_Effect("flash", topo.ENTRIES[burst.entry], DANGER, now, 0.6))
+                self._sound("ddos_warning", now)
         if self.game.done and not self._ended:
             self._ended = True
             self._sound("win" if self.game.outcome is Outcome.WON else "lose", now)
@@ -233,12 +240,20 @@ class Renderer:
         hover: int | None = None,
         show_help: bool = False,
     ) -> None:
+        # Hovering a router previews what a click would do.
+        preview = None
+        if hover is not None and not show_help and not self.game.done:
+            preview = self.game.routers[hover]
         surface.blit(self._grid, (0, 0))
+        if preview is not None:
+            self._draw_action_halos(surface, preview)
         self._draw_links(surface, now)
         self._draw_entries(surface, now)
         for router in self.game.routers:
             self._draw_router_body(surface, router, now, hover == router.index)
-        self._draw_packets(surface, alpha)
+        if preview is not None:
+            self._draw_heat_preview(surface, preview)
+        self._draw_packets(surface, alpha, self._purge_zone_reds(preview) if preview else set())
         for router in self.game.routers:
             self._draw_router_labels(surface, router)
         for server in self.game.servers:
@@ -333,15 +348,65 @@ class Renderer:
             pygame.draw.circle(surface, color, (round(p[0]), round(p[1])), 1)
             dist += spacing
 
+    # action preview -------------------------------------------------------------
+    def _purge_zone_reds(self, router: Router) -> set[int]:
+        """Ids of the red packets a purge at ``router`` would destroy right now."""
+        reds = set()
+        if router.slot is not None and router.slot.kind is PacketKind.MALICIOUS:
+            reds.add(router.slot.pid)
+        for link_id in router.inputs:
+            reds.update(p.pid for p in self.game.links[link_id].packets() if p.kind is PacketKind.MALICIOUS)
+        return reds
+
+    def _draw_action_halos(self, surface, router: Router) -> None:
+        """Under the links: violet = purge zone, blue = where a left-click points the gate."""
+        ready = self.game.can_purge(router.index)
+        zone = lerp_color(BG, FIREWALL, 0.4 if ready else 0.14)
+        for link_id in router.inputs:
+            a, b = self.layout.link_ends[link_id]
+            self._thick_line(surface, a, b, 16, zone)
+        nxt = router.outputs[(router.gate + 1) % len(router.outputs)]
+        a, b = self.layout.link_ends[nxt]
+        self._thick_line(surface, a, b, 12, lerp_color(BG, ACCENT, 0.28))
+
+    def _draw_heat_preview(self, surface, router: Router) -> None:
+        """Mark the routers a purge would heat up."""
+        if not self.game.can_purge(router.index):
+            return
+        heat = self.game.config.purge_heat
+        for name in topo.NEIGHBOURS[router.name]:
+            x, y = self.layout.node[name]
+            shapes.ring(surface, (x, y), ROUTER_RADIUS + 12, lerp_color(BG, HOT, 0.8), 1)
+            tag = self.fonts.text(f"+{heat} heat", 11, HOT, bold=True)
+            box = tag.get_rect(midleft=(x + ROUTER_RADIUS + 16, y - ROUTER_RADIUS + 2)).inflate(10, 4)
+            shapes.rounded_rect(surface, box, PANEL, 7)
+            shapes.rounded_rect(surface, box, lerp_color(PANEL, HOT, 0.6), 7, width=1)
+            surface.blit(tag, tag.get_rect(center=box.center))
+
     # nodes ---------------------------------------------------------------------
     def _draw_entries(self, surface, now: float) -> None:
-        bursting = {topo.ENTRIES[b.entry] for b in self.game.schedule.active_bursts(self.game.tick)}
+        game = self.game
+        bursting = {topo.ENTRIES[b.entry] for b in game.schedule.active_bursts(game.tick)}
+        incoming = {
+            topo.ENTRIES[b.entry]: b.start - game.tick
+            for b in game.schedule.upcoming_bursts(game.tick, game.config.ddos_warning_ticks)
+        }
         for i, name in enumerate(topo.ENTRIES):
             rect = self.layout.entries[name]
             shapes.rounded_rect(surface, rect, PANEL, 8)
             if name in bursting:
                 pulse = 0.5 + 0.5 * math.sin(now * 10)
                 shapes.rounded_rect(surface, rect.inflate(6, 6), lerp_color(PANEL, DANGER, 0.5 + 0.5 * pulse), 10, width=2)
+            elif name in incoming:
+                pulse = 0.5 + 0.5 * math.sin(now * 6)
+                shapes.rounded_rect(surface, rect.inflate(6, 6), lerp_color(PANEL, WARNING, 0.35 + 0.5 * pulse), 10, width=2)
+                secs = incoming[name] * game.config.tick_seconds
+                text = self.fonts.text(f"DDoS in {secs:0.1f}s", 12, WARNING, bold=True, mono=True)
+                box = text.get_rect(midbottom=(rect.centerx, rect.top - 10)).inflate(30, 6)
+                shapes.rounded_rect(surface, box, PANEL, 9)
+                shapes.rounded_rect(surface, box, WARNING, 9, width=1)
+                shapes.packet(surface, PacketKind.MALICIOUS, (box.left + 12, box.centery), 8)
+                surface.blit(text, text.get_rect(midleft=(box.left + 21, box.centery)))
             shapes.rounded_rect(surface, rect, BORDER, 8, width=2)
             label = self.fonts.text(name, 16, TEXT, bold=True)
             surface.blit(label, label.get_rect(center=rect.center))
@@ -400,17 +465,27 @@ class Renderer:
             shapes.rounded_rect(surface, box, HOT, 7, width=1)
             surface.blit(hot, hot.get_rect(center=box.center))
 
-    def _draw_packets(self, surface, alpha: float) -> None:
+    def _draw_packets(self, surface, alpha: float, targeted: set[int] = frozenset()) -> None:
         t = _smooth(alpha)
         deadline = self.game.config.priority_deadline
         now_tick = self.game.tick
+        yellow = PACKET_COLORS[PacketKind.PRIORITY]
         for packet, _, _ in self.game.packets_in_network():
             cur = self._cur.get(packet.pid)
             if cur is None:
                 continue
             prev = self._prev.get(packet.pid, cur)
             pos = (prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t)
-            late = packet.kind is PacketKind.PRIORITY and now_tick - packet.spawn_tick > deadline
+            if packet.pid in targeted:  # would be destroyed by the previewed purge
+                shapes.glow(surface, pos, 13, FIREWALL, 90)
+                shapes.ring(surface, pos, 13, FIREWALL, 2)
+            late = False
+            if packet.kind is PacketKind.PRIORITY:
+                left = 1 - (now_tick - packet.spawn_tick + alpha) / deadline
+                late = left < 0
+                if not late:  # deadline ring: shrinks clockwise, turns red near the end
+                    color = yellow if left > 0.33 else DANGER
+                    shapes.arc(surface, pos, 13, lerp_color(BG, color, 0.85), left, 2)
             shapes.packet(surface, packet.kind, pos, PACKET_SIZE, late=late)
 
     def _card_frame(self, surface, rect: pygame.Rect, border: Color) -> None:
@@ -617,13 +692,21 @@ class Renderer:
             box = pbox
 
         bursts = game.schedule.active_bursts(game.tick)
-        if bursts:
-            pulse = 0.5 + 0.5 * math.sin(now * 10)
-            names = ", ".join(topo.ENTRIES[b.entry] for b in bursts)
-            warn = self.fonts.text(f"DDoS BURST AT {names}", 12, TEXT, bold=True)
+        upcoming = game.schedule.upcoming_bursts(game.tick, cfg.ddos_warning_ticks)
+        if bursts or upcoming:
+            if bursts:
+                pulse = 0.5 + 0.5 * math.sin(now * 10)
+                names = ", ".join(topo.ENTRIES[b.entry] for b in bursts)
+                label, bg = f"DDoS BURST AT {names}", lerp_color(PANEL_HI, DANGER, 0.45 + 0.35 * pulse)
+            else:
+                pulse = 0.5 + 0.5 * math.sin(now * 6)
+                names = ", ".join(topo.ENTRIES[b.entry] for b in upcoming)
+                secs = (upcoming[0].start - game.tick) * cfg.tick_seconds
+                label, bg = f"DDoS INCOMING AT {names} IN {secs:0.1f}s", lerp_color(PANEL_HI, WARNING, 0.2 + 0.2 * pulse)
+            warn = self.fonts.text(label, 12, TEXT, bold=True)
             wbox = warn.get_rect(topleft=(chip_x, 42)).inflate(30, 6)
             wbox.top = 38
-            shapes.rounded_rect(surface, wbox, lerp_color(PANEL_HI, DANGER, 0.45 + 0.35 * pulse), 8)
+            shapes.rounded_rect(surface, wbox, bg, 8)
             shapes.packet(surface, PacketKind.MALICIOUS, (wbox.left + 12, wbox.centery), 9)
             surface.blit(warn, warn.get_rect(midleft=(wbox.left + 22, wbox.centery)))
 
@@ -670,11 +753,16 @@ class Renderer:
         x, y = self.layout.node[router.name]
         nxt = router.targets[(router.gate + 1) % len(router.targets)]
         left = game.purge_cooldown_left(router.index)
-        purge = "ready" if left == 0 else f"recharging {left * game.config.tick_seconds:0.1f}s"
+        if left == 0:
+            reds = len(self._purge_zone_reds(router))
+            heats = ", ".join(topo.NEIGHBOURS[router.name])
+            purge = f"Right-click: purge {reds} red, heats {heats}"
+        else:
+            purge = f"Right-click: purge (recharging {left * game.config.tick_seconds:0.1f}s)"
         lines = [
             (f"{router.name}  →  {router.target}", TEXT, True),
             (f"Left-click: point at {nxt}", TEXT_DIM, False),
-            (f"Right-click: purge ({purge})", FIREWALL if left == 0 else TEXT_DIM, False),
+            (purge, FIREWALL if left == 0 else TEXT_DIM, False),
         ]
         if router.heat:
             hot = " (hot: half speed)" if game.is_hot(router.index) else ""
@@ -744,7 +832,7 @@ class Renderer:
         surface.blit(hint, hint.get_rect(center=(box.centerx, box.bottom - 30)))
 
     def _draw_help(self, surface) -> None:
-        box = self._overlay_panel(surface, 780, 500)
+        box = self._overlay_panel(surface, 780, 530)
         cfg = self.game.config
         t = self.fonts.text("Defend the network", 28, TEXT, bold=True)
         surface.blit(t, (box.left + 40, box.top + 30))
@@ -758,7 +846,7 @@ class Renderer:
         y = box.top + 112
         goals = [
             (PacketKind.NORMAL, "Deliver to any working server", "+1"),
-            (PacketKind.PRIORITY, f"Deliver within {cfg.priority_deadline * cfg.tick_seconds:g} s of spawning (hollow when late)", "+3 / +1"),
+            (PacketKind.PRIORITY, f"Deliver within {cfg.priority_deadline * cfg.tick_seconds:g} s: the ring shows time left, hollow = late", "+3 / +1"),
             (PacketKind.MALICIOUS, "Keep away from servers: send to Q or purge", "+1  /  −5 and −1 integrity"),
         ]
         for kind, text, pts in goals:
@@ -776,8 +864,9 @@ class Renderer:
         rules = [
             ("Gates", "Each router sends every packet the way its gate points. Click it to point at the next output."),
             ("Overheat", f"A server whose buffer reaches {cfg.server_buffer}/{cfg.server_buffer} crashes for {cfg.crash_ticks * cfg.tick_seconds:g} s and loses everything. Spread the load."),
-            ("Purge", "Right-click a router: destroys red packets inside it and on the links leading into it."),
+            ("Purge", "Right-click a router: destroys red packets inside it and on the links into it. Hover to preview."),
             ("Heat", f"A purge heats the neighbouring routers: while hot they run at half speed. Recharge: {cfg.purge_cooldown * cfg.tick_seconds:g} s."),
+            ("DDoS", f"From wave {cfg.ddos_first_wave}, bursts of red hit one entry. Its box warns you {cfg.ddos_warning_ticks * cfg.tick_seconds:g} s ahead."),
             ("Quarantine", f"Q holds {cfg.quarantine_capacity} red packets and destroys one every {cfg.quarantine_destroy_ticks * cfg.tick_seconds:g} s. When full, red breaks through."),
             ("Goal", f"Survive {cfg.n_waves} waves. Every red packet that gets through costs 1 integrity; at 0 the network is lost."),
         ]

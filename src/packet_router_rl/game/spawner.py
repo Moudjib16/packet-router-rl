@@ -50,6 +50,10 @@ class SpawnSchedule:
     def active_bursts(self, tick: int) -> list[Burst]:
         return [b for b in self.bursts if b.covers(tick)]
 
+    def upcoming_bursts(self, tick: int, horizon: int) -> list[Burst]:
+        """Bursts starting within the next ``horizon`` ticks (not yet started)."""
+        return [b for b in self.bursts if 0 < b.start - tick <= horizon]
+
     def count(self, kind: PacketKind | None = None) -> int:
         return sum(1 for tick in self.spawns for _, k in tick if kind is None or k == kind)
 

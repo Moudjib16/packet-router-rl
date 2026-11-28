@@ -76,3 +76,13 @@ def test_no_traffic_when_rates_are_zero():
     quiet = GameConfig(spawn_rate_first=0.0, spawn_rate_last=0.0, ddos_first_wave=11)
     schedule = build_schedule(quiet, 3)
     assert schedule.count() == 0 and schedule.bursts == ()
+
+
+def test_upcoming_bursts_cover_the_warning_window_only():
+    schedule = build_schedule(CFG, 0)
+    burst = schedule.bursts[0]
+    horizon = CFG.ddos_warning_ticks
+    assert burst not in schedule.upcoming_bursts(burst.start - horizon - 1, horizon)
+    assert burst in schedule.upcoming_bursts(burst.start - horizon, horizon)
+    assert burst in schedule.upcoming_bursts(burst.start - 1, horizon)
+    assert burst not in schedule.upcoming_bursts(burst.start, horizon)  # active now, not upcoming

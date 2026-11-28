@@ -67,3 +67,38 @@ def test_router_hit_test_returns_indices():
     renderer = Renderer(Game(seed=0))
     for i, name in enumerate(topo.ROUTERS):
         assert renderer.router_at(renderer.layout.node[name]) == i
+
+
+def test_purge_preview_marks_exactly_the_red_packets_a_purge_destroys():
+    from helpers import G, R, ROUTER, link, packet
+
+    game = Game(GameConfig(), seed=0)
+    renderer = Renderer(game)
+    r4 = game.routers[ROUTER["R4"]]
+    red_in, red_out, green_in = packet(R), packet(R), packet(G)
+    link(game, "R1", "R4").cells[1] = red_in
+    link(game, "R1", "R4").cells[2] = green_in
+    link(game, "R4", "S1").cells[0] = red_out  # downstream: not in the purge zone
+    assert renderer._purge_zone_reds(r4) == {red_in.pid}
+
+    canvas = pygame.Surface((WIDTH, HEIGHT))
+    renderer.attach(game)
+    renderer.draw(canvas, 0.0, 1.0, hover=r4.index)  # preview path draws without error
+    game.purge(r4.index)
+    events = [e.pid for e in game.pending_events if e.pid >= 0]
+    assert events == [red_in.pid]
+
+
+def test_ddos_warning_is_announced_once_before_the_burst():
+    game = Game(GameConfig(integrity=1000), seed=0)  # idle play must survive until the burst
+    renderer = Renderer(game)
+    burst = game.schedule.bursts[0]
+    now = 0.0
+    while game.tick < burst.start:
+        now += 0.1
+        renderer.on_tick(game.step(), now)
+        if game.tick == burst.start - game.config.ddos_warning_ticks - 1:
+            assert (burst.start, burst.entry) not in renderer._warned
+    assert (burst.start, burst.entry) in renderer._warned
+    flashes = [fx for fx in renderer._effects if fx.target == topo.ENTRIES[burst.entry]]
+    assert len(flashes) == 1

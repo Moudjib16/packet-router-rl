@@ -58,6 +58,9 @@ class GameConfig:
     ddos_burst_length: int = 8
     ddos_bursts_first: int = 1  # bursts in wave ``ddos_first_wave``
     ddos_bursts_last: int = 3  # bursts in the last wave
+    # Players (and the agent's observation) are warned this many ticks before a
+    # burst starts. Information only: it does not change the traffic.
+    ddos_warning_ticks: int = 30
     priority_deadline: int = 60  # yellow packets: ticks from spawn to delivery
 
     # --- thermal firewall -------------------------------------------------
