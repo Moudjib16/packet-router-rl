@@ -52,6 +52,22 @@ def test_config_derived_values():
     assert reds == sorted(reds)
 
 
+def test_difficulty_curve_starts_gentle_and_reaches_the_same_peak():
+    curved, linear = GameConfig(), GameConfig(difficulty_curve=1.0)
+    assert curved.difficulty_curve > 1
+    for w in (0, 9):  # same first and last waves
+        assert curved.spawn_rate(w) == pytest.approx(linear.spawn_rate(w))
+        assert curved.mix(w) == pytest.approx(linear.mix(w))
+    for w in range(1, 9):  # every wave in between is easier than a straight line
+        assert curved.spawn_rate(w) < linear.spawn_rate(w)
+        assert curved.mix(w)[2] < linear.mix(w)[2]
+    steps = [curved.spawn_rate(w + 1) - curved.spawn_rate(w) for w in range(9)]
+    assert steps == sorted(steps)  # each wave adds more traffic than the previous one
+    assert linear.progress(3) == pytest.approx(3 / 9)
+    with pytest.raises(ValueError):
+        GameConfig(difficulty_curve=0)
+
+
 def test_ddos_bursts_start_at_wave_4():
     cfg = GameConfig()
     bursts = [cfg.ddos_bursts(w) for w in range(10)]

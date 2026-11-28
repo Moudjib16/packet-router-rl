@@ -324,8 +324,11 @@ class Renderer:
             return
         self._started_wave = wave
         sub = ""
+        first_red = next((w for w in range(cfg.n_waves) if cfg.mix(w)[2] > 0), -1)
         if wave == 0:
             sub = "Route green and yellow to servers, keep red away"
+        elif wave == first_red:
+            sub = "Malicious packets appear: send them to Q or purge them"
         elif wave == cfg.ddos_first_wave - 1:
             sub = "DDoS bursts start: 8 red packets in a row"
         elif wave == cfg.n_waves - 1:

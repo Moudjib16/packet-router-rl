@@ -135,6 +135,28 @@ The game is hard but beatable, and there is a wide gap between random play and g
 
 Everything else is as in the project brief. Each value is a single line in `game/config.py` if the team prefers the original numbers.
 
+### Difficulty curve (added after the balance pass)
+
+The results above used a straight-line ramp, which made wave 1 already fairly busy (1.8 packets/s) and brought red packets in quickly. Players need time to learn the controls, so the ramp now eases in: wave `w` sits at progress `(w / 9) ** difficulty_curve` between the first-wave and last-wave values, with `difficulty_curve = 1.6` and `spawn_rate_first` lowered from 0.06 to **0.035**. The last wave is unchanged (6 packets/s, 35% red), and the DDoS bursts still start in wave 4.
+
+| Wave | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Packets/s, straight line (before) | 1.8 | 2.3 | 2.7 | 3.2 | 3.7 | 4.1 | 4.6 | 5.1 | 5.5 | 6.0 |
+| Packets/s, curve (now) | 1.1 | 1.2 | 1.5 | 1.9 | 2.4 | 3.0 | 3.6 | 4.4 | 5.1 | 6.0 |
+| Red %, straight line (before) | 0 | 4 | 8 | 12 | 16 | 19 | 23 | 27 | 31 | 35 |
+| Red %, curve (now) | 0 | 1 | 3 | 6 | 10 | 14 | 18 | 23 | 29 | 35 |
+
+Effect on simple policies (40 seeds each, before → now). *router* sends red to Q and valid packets to the least loaded server; *router+purge* also purges a router holding 3+ red packets, or a layer-2 router with red when Q is nearly full. Both are scratch scripts, not the project's rule-based agent.
+
+| Policy | Wins | Mean wave reached | First leak in wave |
+|---|---|---|---|
+| idle | 0 → 0 | 3.6 → 4.0 | 2.0 → 2.8 |
+| random | 0 → 0 | 4.0 → 4.5 | 2.2 → 3.0 |
+| router | 0 → 0 | 6.0 → 6.3 | 4.0 → 4.0 |
+| router+purge | 0 → 0 | 8.5 → 9.2 | 7.1 → 8.1 |
+
+Doing nothing still loses early, and good play now goes further before the late waves overwhelm it. Win rates still need the planned balance pass against the rule-based agent (target: 20–40% wins).
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.

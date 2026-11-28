@@ -46,13 +46,17 @@ class GameConfig:
     quarantine_destroy_ticks: int = 10
 
     # --- traffic ----------------------------------------------------------
-    # Spawn probability per entry per tick, interpolated linearly from the
-    # first wave to the last one.
-    spawn_rate_first: float = 0.06
+    # Spawn probability per entry per tick, from the first wave to the last.
+    spawn_rate_first: float = 0.035
     spawn_rate_last: float = 0.20
-    # Packet mix (green, yellow, red), interpolated linearly the same way.
+    # Packet mix (green, yellow, red), from the first wave to the last.
     mix_first: tuple[float, float, float] = (0.85, 0.15, 0.00)
     mix_last: tuple[float, float, float] = (0.50, 0.15, 0.35)
+    # Difficulty curve: wave w sits at progress (w / (n_waves - 1)) ** curve
+    # between the first and last values above. 1.0 is a straight line; above 1
+    # the early waves stay gentle while the player learns, and the pressure
+    # builds faster towards the same final wave.
+    difficulty_curve: float = 1.6
     # DDoS bursts: ``ddos_burst_length`` red packets in a row from one entry.
     ddos_first_wave: int = 4  # 1-based
     ddos_burst_length: int = 8
@@ -100,6 +104,8 @@ class GameConfig:
                 raise ValueError(f"{name} must be 3 non-negative shares summing to 1")
         if self.ddos_first_wave < 1:
             raise ValueError("ddos_first_wave is 1-based and must be >= 1")
+        if self.difficulty_curve <= 0:
+            raise ValueError("difficulty_curve must be > 0")
 
     # --- derived values ----------------------------------------------------
     @property
@@ -110,16 +116,18 @@ class GameConfig:
         """0-based wave index of ``tick``."""
         return min(tick // self.wave_ticks, self.n_waves - 1)
 
-    def _progress(self, wave: int) -> float:
-        """0.0 in the first wave, 1.0 in the last one."""
-        return wave / (self.n_waves - 1) if self.n_waves > 1 else 1.0
+    def progress(self, wave: int) -> float:
+        """Difficulty of 0-based ``wave``: 0.0 in the first wave, 1.0 in the last one."""
+        if self.n_waves == 1:
+            return 1.0
+        return (wave / (self.n_waves - 1)) ** self.difficulty_curve
 
     def spawn_rate(self, wave: int) -> float:
-        t = self._progress(wave)
+        t = self.progress(wave)
         return self.spawn_rate_first + t * (self.spawn_rate_last - self.spawn_rate_first)
 
     def mix(self, wave: int) -> tuple[float, float, float]:
-        t = self._progress(wave)
+        t = self.progress(wave)
         green, yellow, red = (a + t * (b - a) for a, b in zip(self.mix_first, self.mix_last))
         total = green + yellow + red
         return (green / total, yellow / total, red / total)
