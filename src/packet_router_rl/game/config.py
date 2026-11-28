@@ -92,8 +92,8 @@ class GameConfig:
             mix = getattr(self, name)
             if len(mix) != 3 or min(mix) < 0 or abs(sum(mix) - 1.0) > 1e-9:
                 raise ValueError(f"{name} must be 3 non-negative shares summing to 1")
-        if not 1 <= self.ddos_first_wave <= self.n_waves + 1:
-            raise ValueError("ddos_first_wave must be between 1 and n_waves + 1")
+        if self.ddos_first_wave < 1:
+            raise ValueError("ddos_first_wave is 1-based and must be >= 1")
 
     # --- derived values ----------------------------------------------------
     @property
