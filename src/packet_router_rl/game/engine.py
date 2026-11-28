@@ -135,6 +135,16 @@ class Game:
         return min(self.tick, self.config.total_ticks) - self.wave * self.config.wave_ticks
 
     @property
+    def flushing(self) -> bool:
+        """True after the last wave, while red packets are still in the network."""
+        return not self.done and self.tick >= self.config.total_ticks
+
+    def red_in_network(self) -> int:
+        """Red packets on links, in routers and waiting at entries (not yet resolved)."""
+        n = sum(p.kind is PacketKind.MALICIOUS for p, _, _ in self.packets_in_network())
+        return n + sum(len(b) for b in self.backlog)
+
+    @property
     def pending_events(self) -> tuple[Event, ...]:
         """Events caused by actions since the last tick; ``step()`` will return them too."""
         return tuple(self._events)
@@ -211,7 +221,7 @@ class Game:
             return []
         t = self.tick
         cfg = self.config
-        if t % cfg.wave_ticks == 0:
+        if t % cfg.wave_ticks == 0 and t < cfg.total_ticks:
             self._emit(EventKind.WAVE_START, "")
         burst = self._burst_starts.get(t)
         if burst is not None:
@@ -234,13 +244,39 @@ class Game:
                 router.heat = max(0, router.heat - cfg.heat_decay)
 
         self.tick += 1
+        if self.tick >= cfg.total_ticks and self.integrity > 0:
+            self._end_of_game()
         if self.integrity <= 0:
             self.outcome = Outcome.LOST
-        elif self.tick >= cfg.total_ticks:
-            self.outcome = Outcome.WON
 
         events, self._events = self._events, []
         return events
+
+    def _end_of_game(self) -> None:
+        """Final flush: the game is won only once no red packet is left in the network.
+
+        No traffic spawns after the last wave, but red packets still on the links,
+        in routers or waiting at entries must be handled, so running out the clock
+        never saves a jammed network. Those still there after ``final_flush_ticks``
+        get through (one leak each).
+        """
+        cfg = self.config
+        if self.red_in_network() and self.tick < cfg.total_ticks + cfg.final_flush_ticks:
+            return
+        for link in self.links:
+            for c, packet in enumerate(link.cells):
+                if packet is not None and packet.kind is PacketKind.MALICIOUS:
+                    link.cells[c] = None
+                    self._emit(EventKind.LEAKED, topo.ENTRIES[packet.entry], packet)
+        for router in self.routers:
+            if router.slot is not None and router.slot.kind is PacketKind.MALICIOUS:
+                self._emit(EventKind.LEAKED, topo.ENTRIES[router.slot.entry], router.slot)
+                router.slot = None
+        for entry, backlog in enumerate(self.backlog):
+            while backlog:
+                self._emit(EventKind.LEAKED, topo.ENTRIES[entry], backlog.popleft())
+        if self.integrity > 0:
+            self.outcome = Outcome.WON
 
     def _process_sinks(self, t: int) -> None:
         for server in self.servers:
@@ -346,7 +382,9 @@ class Game:
 
         Attack traffic retries: a red packet that finds its entry link full waits
         in the entry's backlog and enters as soon as cell 0 is free (before any new
-        packet). A valid packet that finds the entry full is lost.
+        packet). The backlog holds at most ``entry_backlog_limit`` packets: one more
+        overflows the entry and counts as a leak, so jamming the network is never a
+        free defence. A valid packet that finds the entry full is lost.
         """
         for backlog, link_id in zip(self.backlog, _ENTRY_LINKS):
             cells = self.links[link_id].cells
@@ -360,7 +398,10 @@ class Game:
             if cells[0] is None:
                 cells[0] = packet
             elif kind is PacketKind.MALICIOUS:
-                self.backlog[entry].append(packet)
+                if len(self.backlog[entry]) < self.config.entry_backlog_limit:
+                    self.backlog[entry].append(packet)
+                else:
+                    self._emit(EventKind.LEAKED, topo.ENTRIES[entry], packet)  # overflow
             else:
                 self._emit(EventKind.LOST, topo.ENTRIES[entry], packet, LossReason.ENTRY_FULL)
 

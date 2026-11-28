@@ -156,6 +156,7 @@ class Renderer:
         self._started_wave = -1
         self._ended = game.done
         self._warned: set[tuple[int, int]] = set()  # (start, entry) of announced bursts
+        self._banner_flush = False
         self._particles: list[_Particle] = []
         self._pulses: dict[str, tuple[Color, float]] = {}  # card name -> (colour, start)
         self._pip_losses: list[tuple[int, float]] = []  # (pip index, start)
@@ -176,6 +177,9 @@ class Renderer:
                 self._warned.add((burst.start, burst.entry))
                 self._effects.append(_Effect("flash", topo.ENTRIES[burst.entry], DANGER, now, 0.6))
                 self._sound("ddos_warning", now)
+        if game.flushing and self._banner_flush is False:
+            self._banner_flush = True
+            self._banner = ("FINAL FLUSH", "No new traffic: clear the red packets still in the network", TEXT, now)
         if self.game.done and not self._ended:
             self._ended = True
             won = self.game.outcome is Outcome.WON
@@ -289,8 +293,12 @@ class Renderer:
                 self._effects.append(_Effect("flash", e.node, DANGER, now, 0.7))
                 if now - self._leak_t0 > 0.4:  # at most 2.5 red edge flashes per second
                     self._leak_t0 = now
-                rect = self.layout.cards[e.node]
-                self._burst((rect.left, rect.centery), 12, (DANGER, HOT), now, 220, 0.6, 7, spread=2.4, heading=math.pi)
+                if e.node in self.layout.cards:  # reached a server or breached Q
+                    rect = self.layout.cards[e.node]
+                    self._burst((rect.left, rect.centery), 12, (DANGER, HOT), now, 220, 0.6, 7, spread=2.4, heading=math.pi)
+                else:  # overflowed a jammed entry
+                    rect = self.layout.entries[e.node]
+                    self._burst(rect.center, 12, (DANGER, HOT), now, 200, 0.6, 7)
                 trauma = max(trauma, TRAUMA["leak"])
             elif k is EventKind.SERVER_CRASH:
                 self._effects.append(_Effect("flash", e.node, DANGER, now, 1.2))
@@ -542,7 +550,8 @@ class Renderer:
             surface.blit(label, label.get_rect(center=rect.center))
             waiting = len(self.game.backlog[i])
             if waiting:
-                text = self.fonts.text(f"+{waiting} waiting", 12, DANGER, bold=True)
+                limit = game.config.entry_backlog_limit
+                text = self.fonts.text(f"{waiting}/{limit} waiting", 12, DANGER, bold=True)
                 box = text.get_rect(midtop=(rect.centerx, rect.bottom + 8)).inflate(24, 6)
                 shapes.rounded_rect(surface, box, PANEL, 9)
                 shapes.rounded_rect(surface, box, DANGER, 9, width=1)
@@ -857,7 +866,17 @@ class Renderer:
 
         bursts = game.schedule.active_bursts(game.tick)
         upcoming = game.schedule.upcoming_bursts(game.tick, cfg.ddos_warning_ticks)
-        if bursts or upcoming:
+        if game.flushing:
+            pulse = 0.5 + 0.5 * math.sin(now * 6)
+            secs = max(0, cfg.total_ticks + cfg.final_flush_ticks - game.tick) * cfg.tick_seconds
+            label = f"FINAL FLUSH: {game.red_in_network()} RED LEFT, {secs:0.1f}s"
+            warn = self.fonts.text(label, 12, TEXT, bold=True)
+            wbox = warn.get_rect(topleft=(chip_x, 42)).inflate(30, 6)
+            wbox.top = 38
+            shapes.rounded_rect(surface, wbox, lerp_color(PANEL_HI, FIREWALL, 0.3 + 0.2 * pulse), 8)
+            shapes.packet(surface, PacketKind.MALICIOUS, (wbox.left + 12, wbox.centery), 9)
+            surface.blit(warn, warn.get_rect(midleft=(wbox.left + 22, wbox.centery)))
+        elif bursts or upcoming:
             if bursts:
                 pulse = 0.5 + 0.5 * math.sin(now * 10)
                 names = ", ".join(topo.ENTRIES[b.entry] for b in bursts)

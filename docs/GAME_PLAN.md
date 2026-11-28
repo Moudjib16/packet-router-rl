@@ -50,13 +50,13 @@ Everything in the project brief is implemented as written. These are the points 
 | Red packet at a crashed server | Still a leak | One simple rule: red reaching a server = leak |
 | Valid packets in the buffer when a server crashes | Each counts as **lost** (−1) on top of the −5 crash | Every packet ends with exactly one outcome |
 | Valid packet sent to Q | Lost at once, takes no Q slot | Q capacity is for red packets |
-| Red packet spawning on a full entry link | **Attack traffic retries**: it waits in a backlog at the entry and enters as soon as there is room (before new packets). A valid packet finding the entry full is lost (−1) | First version dropped red packets for free; the balance pass showed this made congestion a free weapon against DDoS (§4). Retrying also lets a burst crowd out real traffic, as a real DDoS does |
+| Red packet spawning on a full entry link | **Attack traffic retries**: it waits in a backlog at the entry and enters as soon as there is room (before new packets). The backlog holds at most **4** red packets (`entry_backlog_limit`); one more **overflows the entry and leaks** (−5, −1 integrity). A valid packet finding the entry full is lost (−1) | First version dropped red packets for free; the balance pass showed this made congestion a free weapon against DDoS (§4). Retrying also lets a burst crowd out real traffic, as a real DDoS does. The limit stops a jammed entry from holding attacks back forever |
 | DDoS burst timing | 1 red packet per tick for 8 ticks from one entry; 1 burst in wave 4 rising to 3 in wave 10 | "8 in a row" |
 | Purge with no red packet nearby | Allowed (costs heat and cooldown) | Keeps the action always valid when recharged |
 | Which routers are "neighbours"? | Routers joined by a link (R1 ↔ R4, R5 …) | Matches the network drawing |
 | Heat cap | 100 | Stops heat stacking forever |
 | Hot router | Forwards at most once every 2 ticks | "half speed" |
-| Game end | Integrity 0 → loss; tick 3000 reached → win | |
+| Game end | Integrity 0 → loss. After tick 3000 nothing spawns, but the game is won only when **no red packet is left** on links, in routers or in entry backlogs (**final flush**). Red packets still there after 150 more ticks (`final_flush_ticks`) leak, one integrity each | Without the flush, red packets stuck in a slowed or jammed network were never counted: running out the clock was a defence |
 
 ### Tick order
 
@@ -69,7 +69,7 @@ Actions (toggle / purge) are applied first, then the tick is resolved **downstre
 5. Layer-1 routers forward, then pull.
 6. Entry links advance.
 7. Waiting red packets enter their entry link if cell 0 is free, then new packets spawn (valid ones are lost if cell 0 is taken, red ones wait).
-8. Heat decays by 1; the game checks for win or loss.
+8. Heat decays by 1; the game checks for win or loss (after tick 3000: win once the network holds no red packet, see the final flush above).
 
 Minimum trip: a packet spawned at tick 0 enters a server buffer at tick 14, then waits for its service time (S1: delivered at tick 17), well inside the 60-tick yellow deadline.
 

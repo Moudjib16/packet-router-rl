@@ -73,10 +73,71 @@ def test_merging_two_entries_into_one_router_builds_congestion():
 
     merged = game_with(traffic)
     merged.toggle(ROUTER["R1"])  # R1 -> R5: R5 now gets two packets per tick
-    events = run(merged, 80)
+    events = run(merged, 40)
     entry_losses = [e for e in events if e.reason is LossReason.ENTRY_FULL]
-    assert len(entry_losses) > 10 and {e.node for e in entry_losses} == {"E1"}
-    assert len(merged.backlog[1]) > 10  # red packets wait instead of vanishing
+    assert len(entry_losses) > 3 and {e.node for e in entry_losses} == {"E1"}
+    # Red packets wait instead of vanishing, up to the backlog limit...
+    assert len(merged.backlog[1]) == merged.config.entry_backlog_limit
+    # ...and the next ones overflow the jammed entry: jamming is not a free defence.
+    overflows = [e for e in events if e.kind is EventKind.LEAKED and e.node == "E2"]
+    assert overflows and all(e.packet is R for e in overflows)
+
+
+def _jam(game, until: int) -> None:
+    """Freeze R1 (holding a packet) until tick ``until`` and fill E1's link behind it."""
+    r1 = game.routers[ROUTER["R1"]]
+    r1.slot, r1.next_forward_at = packet(G), until
+    link(game, "E1", "R1").cells[:] = [packet(G) for _ in range(4)]
+
+
+def test_backlog_limit_zero_means_red_at_a_full_entry_leaks_at_once():
+    game = game_with({0: [(0, R)]}, GameConfig(entry_backlog_limit=0))
+    _jam(game, until=10**6)
+    leaks = [e for e in game.step() if e.kind is EventKind.LEAKED]
+    assert [e.node for e in leaks] == ["E1"]
+    assert game.integrity == GameConfig().integrity - 1 and not game.backlog[0]
+
+
+def _short(**kw) -> GameConfig:
+    """A one-wave game, to reach the end quickly."""
+    return GameConfig(n_waves=1, wave_ticks=20, ddos_first_wave=2, **kw)
+
+
+def test_final_flush_waits_for_red_packets_still_in_the_network():
+    cfg = _short(final_flush_ticks=100)
+    game = game_with({}, cfg)
+    _jam(game, until=cfg.total_ticks - 2)
+    link(game, "E1", "R1").cells[0] = packet(R)  # last in the frozen queue
+    run(game, cfg.total_ticks)
+    assert not game.done and game.flushing and game.red_in_network() == 1
+    game.toggle(ROUTER["R4"])
+    game.toggle(ROUTER["R4"])  # R4 -> Q
+    for _ in range(60):
+        if game.done:
+            break
+        game.step()
+    assert game.outcome is Outcome.WON and game.tick > cfg.total_ticks
+    assert game.counts[EventKind.QUARANTINED] == 1 and game.integrity == cfg.integrity
+
+
+def test_red_packets_left_after_the_flush_get_through():
+    cfg = _short(final_flush_ticks=5)
+    game = game_with({}, cfg)
+    _jam(game, until=10**6)
+    link(game, "E1", "R1").cells[0] = packet(R)
+    game.backlog[0].extend([packet(R), packet(R)])
+    run(game, cfg.total_ticks + cfg.final_flush_ticks)
+    assert game.done and game.tick == cfg.total_ticks + cfg.final_flush_ticks
+    assert game.red_in_network() == 0
+    assert game.counts[EventKind.LEAKED] == 3 and game.integrity == cfg.integrity - 3
+    assert game.outcome is Outcome.WON  # integrity left
+
+
+def test_a_clean_network_wins_right_at_the_last_tick():
+    cfg = _short()
+    game = game_with({}, cfg)
+    run(game, cfg.total_ticks)
+    assert game.outcome is Outcome.WON and game.tick == cfg.total_ticks
 
 
 def test_red_packets_retry_at_a_full_entry_while_valid_ones_are_lost():

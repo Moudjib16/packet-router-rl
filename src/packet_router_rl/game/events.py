@@ -15,7 +15,7 @@ class EventKind(IntEnum):
     PRIORITY_LATE = 2  # yellow packet processed after its deadline
     QUARANTINED = 3  # red packet stored in Q
     PURGED = 4  # red packet destroyed by a purge
-    LEAKED = 5  # red packet reached a server or breached a full Q (-1 integrity)
+    LEAKED = 5  # red packet reached a server, breached a full Q or overflowed an entry (-1 integrity)
     LOST = 6  # green/yellow packet lost (see LossReason)
     # other events
     SERVER_CRASH = 7

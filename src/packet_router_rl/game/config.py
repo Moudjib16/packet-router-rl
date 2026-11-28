@@ -66,6 +66,14 @@ class GameConfig:
     # burst starts. Information only: it does not change the traffic.
     ddos_warning_ticks: int = 30
     priority_deadline: int = 60  # yellow packets: ticks from spawn to delivery
+    # Red packets that find their entry link full wait in a backlog of at most
+    # this size; one more overflows the entry and leaks (-1 integrity). Without
+    # the limit, a jammed network would hold attacks back for free.
+    entry_backlog_limit: int = 4
+    # After the last wave nothing spawns, but the game ends only when no red
+    # packet is left in the network (or after this many ticks, when the rest
+    # leak). Running out the clock is never a defence.
+    final_flush_ticks: int = 150
 
     # --- thermal firewall -------------------------------------------------
     purge_heat: int = 50  # heat vented into each neighbouring router
@@ -104,6 +112,10 @@ class GameConfig:
                 raise ValueError(f"{name} must be 3 non-negative shares summing to 1")
         if self.ddos_first_wave < 1:
             raise ValueError("ddos_first_wave is 1-based and must be >= 1")
+        if self.final_flush_ticks < 0:
+            raise ValueError("final_flush_ticks must be >= 0")
+        if self.entry_backlog_limit < 0:
+            raise ValueError("entry_backlog_limit must be >= 0")
         if self.difficulty_curve <= 0:
             raise ValueError("difficulty_curve must be > 0")
 
