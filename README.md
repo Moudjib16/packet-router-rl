@@ -3,11 +3,21 @@
 RLOC 2026/2027 project. A grid-based network-defense arcade game: green, yellow and red data packets flow from entry nodes through routers to servers.
 The player toggles router gates to balance the load across servers, and fires firewall purges to destroy malicious packets.
 
+| Packet | Shape | Goal |
+|---|---|---|
+| Normal | green square | Deliver to any working server (+1) |
+| Priority | yellow diamond | Deliver within 6 s of spawning (+3, late +1) |
+| Malicious (DDoS) | red triangle | Keep away from servers: quarantine or purge (+1). Each one that gets through costs −5 and 1 integrity |
+
+Each packet type has its own shape as well as its own colour, so the game stays playable with colour blindness.
+
 Two original mechanics:
-- **Server overheat:** a server whose buffer fills up crashes for 5 s.
-- **Thermal cooldown:** each purge heats the neighbouring routers and slows good traffic down.
+- **Server overheat (buffer bloat):** a server whose buffer reaches 10/10 crashes for 5 s and loses its buffer, so always using the fastest server is a trap.
+- **Thermal firewall:** a purge destroys red packets in a router and on the links into it, but heats the neighbouring routers (hot routers run at half speed) and needs 4 s to recharge.
 
 We train a **MaskablePPO** agent with a custom weight-sharing network and compare it to a rule-based agent.
+
+Inspiration: the pipe-routing puzzle genre (*Pipe Mania*, The Assembly Line, 1989), the tower-defense genre, and RL packet routing (Q-routing, Boyan & Littman, 1994). We only borrow ideas; the code, art and levels are our own.
 
 ## Setup
 
@@ -19,11 +29,47 @@ uv sync
 
 | Command | What it does |
 |---|---|
-| `uv run play.py` | Play the game yourself (left-click a router = toggle gate, right-click = purge) |
-| `uv run train.py` | Train the RL agent (headless) → `models/`, `logs/tensorboard/` |
+| `uv run play.py` | Play the game yourself (interactive mode) |
+| `uv run python -m packet_router_rl.game.headless --policy random --episodes 10` | Play games without a window (headless mode) and print statistics |
+| `uv run pytest` | Run the test suite |
+| `uv run train.py` | Train the RL agent (headless) → `models/`, `logs/tensorboard/` *(not written yet)* |
 | `uv run tensorboard --logdir logs/tensorboard` | Watch training curves |
-| `uv run test.py` | Evaluate the RL vs rule-based agent → `results/evaluation.csv` |
-| `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl` or `rule`) |
-| `uv run jupyter notebook evaluate.ipynb` | Plots and tables |
+| `uv run test.py` | Evaluate the RL vs rule-based agent → `results/evaluation.csv` *(not written yet)* |
+| `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl` or `rule`) *(not written yet)* |
+| `uv run jupyter notebook evaluate.ipynb` | Plots and tables *(not written yet)* |
 
-*(Status: scaffolding only. The game and scripts are not written yet.)*
+### Playing
+
+`uv run play.py [--seed N] [--speed 0.5]`. The same seed always gives the same traffic, whatever you do.
+
+| Input | Action |
+|---|---|
+| Left-click a router, or keys 1–6 | Toggle its gate (next output) |
+| Right-click a router, or Shift + 1–6 | Purge |
+| Space or P | Pause (you can still act while paused) |
+| Up / Down | Game speed ×0.25 … ×4 |
+| H | Help |
+| R / N | Replay the same seed / new game |
+| Esc | Quit |
+
+The number keys are read by physical position, so they also work on AZERTY keyboards.
+
+## Project structure
+
+```
+play.py                         human play (interactive mode)
+src/packet_router_rl/
+  game/                         rules engine, no pygame (headless mode)
+    config.py                   every tunable number of the game
+    topology.py                 the fixed network: 3 entries, 6 routers, 3 servers + quarantine, 18 links
+    spawner.py                  seeded wave traffic and DDoS bursts
+    engine.py                   Game: reset / toggle / purge / step
+    entities.py, events.py      packets, links, routers, servers; scored events
+    headless.py                 play many games without a window
+  render/                       pygame view (layout, theme, shapes, renderer, window)
+  env/, agents/, models/        Gymnasium environment, agents, policy network (next phase)
+tests/                          pytest suite (engine rules, spawner, firewall, render and play smoke tests)
+docs/GAME_PLAN.md               design decisions, tick order and balance results
+```
+
+*(Status: the game is complete and playable, in both interactive and headless mode. The RL environment, the agents and the evaluation scripts come next.)*
