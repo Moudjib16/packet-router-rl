@@ -133,6 +133,8 @@ class Renderer:
         self.sfx = sfx
         self.shake_strength = shake  # 0 turns screen shake off
         self.shake: tuple[int, int] = (0, 0)  # canvas offset to apply when presenting
+        self.help_prompt = "Press Space or click to play"
+        self.end_hint = "R: replay this seed     N: new game     Esc: quit"
         self._rng = random.Random(0)  # visual effects only, never the game
         self.fonts = Fonts()
         self.layout = Layout.build(game.config.link_length)
@@ -347,6 +349,21 @@ class Renderer:
         preview = None
         if hover is not None and not show_help and not self.game.done:
             preview = self.game.routers[hover]
+        self.draw_world(surface, alpha, now, preview)
+        self._draw_popups(surface, now)
+        self._draw_hud(surface, now, paused, speed)
+        self._draw_footer(surface)
+        self._draw_banner(surface, now)
+        if self.game.done:
+            self._draw_end(surface)
+        elif show_help:
+            self._draw_help(surface)
+        elif hover is not None:
+            self._draw_tooltip(surface, self.game.routers[hover])
+
+    def draw_world(self, surface: pygame.Surface, alpha: float, now: float, preview: Router | None = None) -> None:
+        """The network alone (no HUD, footer or overlays); the menu draws it as a backdrop."""
+        hover = preview.index if preview is not None else None
         surface.blit(self._grid, (0, 0))
         if preview is not None:
             self._draw_action_halos(surface, preview)
@@ -365,16 +382,6 @@ class Renderer:
         self._draw_card_pulses(surface, now)
         self._draw_particles(surface, now)
         self._draw_effects(surface, now)
-        self._draw_popups(surface, now)
-        self._draw_hud(surface, now, paused, speed)
-        self._draw_footer(surface)
-        self._draw_banner(surface, now)
-        if self.game.done:
-            self._draw_end(surface)
-        elif show_help:
-            self._draw_help(surface)
-        elif hover is not None:
-            self._draw_tooltip(surface, self.game.routers[hover])
 
     def _update_shake(self, now: float) -> None:
         dt = 0.0 if self._last_draw is None else max(0.0, min(0.1, now - self._last_draw))
@@ -992,8 +999,12 @@ class Renderer:
             v = self.fonts.text(value, 14, TEXT, bold=True, mono=True)
             surface.blit(v, v.get_rect(midright=(box.right - 56, y)))
             y += 27
-        hint = self.fonts.text("R: replay this seed     N: new game     Esc: quit", 13, TEXT_FAINT)
+        hint = self.fonts.text(self.end_hint, 13, TEXT_FAINT)
         surface.blit(hint, hint.get_rect(center=(box.centerx, box.bottom - 30)))
+
+    def draw_help(self, surface) -> None:
+        """The how-to-play panel, over whatever is on ``surface``."""
+        self._draw_help(surface)
 
     def _draw_help(self, surface) -> None:
         box = self._overlay_panel(surface, 780, 530)
@@ -1042,5 +1053,5 @@ class Renderer:
         y += 14
         controls = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     M: mute"
         surface.blit(self.fonts.text(controls, 13, TEXT_DIM), (box.left + 40, y))
-        start = self.fonts.text("Press Space or click to play", 16, OK, bold=True)
+        start = self.fonts.text(self.help_prompt, 16, OK, bold=True)
         surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))

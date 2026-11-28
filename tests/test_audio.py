@@ -23,7 +23,7 @@ def sfx():
 def test_every_recipe_builds_a_short_sound_without_clipping(sfx):
     for name in RECIPES:
         sound = sfx._sounds[name]
-        assert 0.03 < sound.get_length() < 1.0, name
+        assert 0.02 < sound.get_length() < 1.0, name
         samples = pygame.sndarray.array(sound)
         assert abs(samples).max() <= 0.46 * 32767, name
 

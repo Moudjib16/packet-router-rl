@@ -42,16 +42,18 @@ uv sync
 
 `uv run play.py [--seed N] [--speed 0.5] [--mute] [--no-shake]`. The same seed always gives the same traffic, whatever you do.
 
-| Input | Action |
+The game opens on a title screen (Play, How to play, Settings, Quit) with a live demo network behind it. Menus work with the arrow keys (or W / S), Enter and Esc, or with the mouse. Settings: sound, screen shake and game speed. The first game of a session opens on the help panel; every game starts with a 3-2-1 countdown.
+
+| Input (in game) | Action |
 |---|---|
 | Left-click a router, or keys 1–6 | Toggle its gate (next output) |
 | Right-click a router, or Shift + 1–6 | Purge |
-| Space or P | Pause (you can still act while paused) |
+| Space or P | Quick pause (you can still act while paused) |
+| Esc | Pause menu: resume, restart, new game, help, main menu |
 | Up / Down | Game speed ×0.25 … ×4 |
 | M | Mute / unmute sound |
 | H | Help |
 | R / N | Replay the same seed / new game |
-| Esc | Quit |
 
 The number keys are read by physical position, so they also work on AZERTY keyboards.
 
@@ -71,7 +73,7 @@ src/packet_router_rl/
     engine.py                   Game: reset / toggle / purge / step
     entities.py, events.py      packets, links, routers, servers; scored events
     headless.py                 play many games without a window
-  render/                       pygame view (layout, theme, shapes, renderer, window)
+  render/                       pygame view (layout, theme, shapes, renderer, menus, sound, window)
   env/, agents/, models/        Gymnasium environment, agents, policy network (next phase)
 tests/                          pytest suite (engine rules, spawner, firewall, render and play smoke tests)
 docs/GAME_PLAN.md               design decisions, tick order and balance results

@@ -154,6 +154,22 @@ def _lose() -> Wave:
     return _lowpass(_seq(*notes, gap=0.03), 0.3)
 
 
+def _ui_move() -> Wave:
+    return _shaped(_tone(1250, 0.03, 1400), 0.002, 0.02)
+
+
+def _ui_select() -> Wave:
+    return _seq(_shaped(_tone(660, 0.05, shape="triangle"), 0.002, 0.03), _shaped(_tone(990, 0.08, shape="triangle"), 0.002, 0.06))
+
+
+def _count() -> Wave:
+    return _shaped(_tone(660, 0.1), 0.003, 0.07)
+
+
+def _go() -> Wave:
+    return _mix(_shaped(_tone(990, 0.22), 0.003, 0.18), _shaped(_tone(1485, 0.22), 0.003, 0.18) * 0.4)
+
+
 # name -> (builder, peak level, minimum seconds between two plays)
 RECIPES: dict[str, tuple[Callable[[], Wave], float, float]] = {
     "toggle": (_toggle, 0.22, 0.0),
@@ -172,6 +188,10 @@ RECIPES: dict[str, tuple[Callable[[], Wave], float, float]] = {
     "ddos_warning": (_ddos_warning, 0.22, 0.5),
     "win": (_win, 0.3, 1.0),
     "lose": (_lose, 0.3, 1.0),
+    "ui_move": (_ui_move, 0.12, 0.03),
+    "ui_select": (_ui_select, 0.2, 0.05),
+    "count": (_count, 0.22, 0.2),
+    "go": (_go, 0.25, 0.2),
 }
 DELIVER_VARIANTS = ("deliver_0", "deliver_1", "deliver_2")
 DELIVER_INTERVAL = 0.07  # deliveries share one throttle, whichever variant plays
