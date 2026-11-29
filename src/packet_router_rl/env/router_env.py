@@ -131,6 +131,10 @@ class RouterEnv(gym.Env):
     def action_masks(self) -> np.ndarray:
         return np.asarray(valid_actions(self.game), dtype=bool)
 
+    def observation(self) -> dict[str, np.ndarray]:
+        """The observation of the current game state (what ``step`` would return now)."""
+        return self._observe()
+
     # --------------------------------------------------------- observation
     def _observe(self) -> dict[str, np.ndarray]:
         game, cfg = self.game, self.config
