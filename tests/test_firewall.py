@@ -49,24 +49,13 @@ def test_heat_decays_and_is_capped():
     assert r4.heat == 29 and not game.is_hot(ROUTER["R4"])
 
 
-def _forwards_from_r1(game, ticks):
-    """How many packets R1 puts on its output link in ``ticks`` ticks."""
-    out = link(game, "R1", "R4")
-    seen = set()
-    for _ in range(ticks):
-        game.step()
-        if out.cells[0] is not None:
-            seen.add(out.cells[0].pid)
-    return len(seen)
-
-
-@pytest.mark.parametrize(("heat", "expected"), [(0, 20), (29, 20), (30, 10), (100, 10)])
-def test_hot_router_forwards_at_half_speed(heat, expected):
+def test_heat_does_not_slow_routing():
     stream = {t: [(0, G)] for t in range(200)}
-    game = game_with(stream, config=GameConfig(heat_decay=0))
-    run(game, 10)  # fill the pipe
-    game.routers[ROUTER["R1"]].heat = heat
-    assert _forwards_from_r1(game, 20) == expected
+    cool, hot = game_with(stream), game_with(stream)
+    hot.routers[ROUTER["R1"]].heat = 100
+    run(cool, 60)
+    run(hot, 60)
+    assert cool.counts == hot.counts  # same deliveries, same tick by tick
 
 
 def test_a_router_purges_again_once_it_has_cooled_down():

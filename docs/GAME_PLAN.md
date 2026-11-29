@@ -56,7 +56,7 @@ Everything in the project brief is implemented as written. These are the points 
 | Purge with no red packet nearby | Allowed (costs heat) | Keeps the action always valid when the router is cool |
 | Which routers are "neighbours"? | Routers joined by a link (R1 ↔ R4, R5 …) | Matches the network drawing |
 | Heat cap | 100 | Stops heat stacking forever |
-| Hot router | Forwards at most once every 2 ticks | "half speed" |
+| Hot router | Cannot purge (it forwarded at half speed in earlier versions; see §4) | Heat is the purge resource; the slowdown changed nothing and invited jamming |
 | Game end | Integrity 0 → loss. After tick 3000 nothing spawns, but the game is won only when **no red packet is left** on links, in routers or in entry backlogs (**final flush**). Red packets still there after 150 more ticks (`final_flush_ticks`) leak, one integrity each | Without the flush, red packets stuck in a slowed or jammed network were never counted: running out the clock was a defence |
 
 ### Tick order
@@ -209,6 +209,10 @@ After the layout and firewall changes, crashes never changed the outcome: integr
 | (5, 6, 8), 1 integrity (now) | 8.3, 0 crashes | 7.8, 5.5 crashes |
 
 Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of valid packets delivered, the same wave with the agent's action budget), while the fastest-server plan now loses about half a wave and 5 integrity to crashes.
+
+### Heat no longer slows routers
+
+With heat as the purge resource, the half-speed slowdown of hot routers changed the scripted player's result by 0.1 waves, and a harsher slowdown was the one way back to the jamming exploit (§4, first section). It was removed: heat now only blocks purges. The rules are simpler to explain and the observation loses nothing the outcome depends on.
 
 ### Pacing: a breather at the end of each wave
 

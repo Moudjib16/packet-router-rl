@@ -1075,7 +1075,7 @@ class Renderer:
             (purge, FIREWALL if left == 0 else TEXT_DIM, False),
         ]
         if router.heat:
-            hot = " (hot: half speed)" if game.is_hot(router.index) else ""
+            hot = " (hot: cannot purge)" if game.is_hot(router.index) else ""
             lines.append((f"Heat {router.heat}{hot}", HOT, False))
         surfaces = [self.fonts.text(t, 13, c, bold=b) for t, c, b in lines]
         w = max(s.get_width() for s in surfaces) + 24
@@ -1208,7 +1208,7 @@ class Renderer:
             ("Gates", "Each router sends every packet the way its gate points. Click a link to route along it."),
             ("Overheat", f"A full server ({cfg.server_buffer}/{cfg.server_buffer}) crashes for {cfg.crash_ticks * cfg.tick_seconds:g} s, wiping its buffer and costing 1 integrity."),
             ("Purge", "Right-click a router: destroys red packets inside it and on the links into it. Hover to preview."),
-            ("Heat", "A purge heats the router and its neighbours. Hot routers run at half speed and cannot purge."),
+            ("Heat", "A purge heats the router and its neighbours. Hot routers cannot purge until they cool down."),
             ("DDoS", f"From wave {cfg.ddos_first_wave}, bursts of red hit one entry. Its box warns you {cfg.ddos_warning_ticks * cfg.tick_seconds:g} s ahead."),
             ("Quarantine", f"Only R4 and R6 lead to Q. It holds {cfg.quarantine_capacity} red packets; when full, red breaks through."),
             ("Goal", f"Survive {cfg.n_waves} waves. Every red packet that gets through costs 1 integrity; at 0 the network is lost."),

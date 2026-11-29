@@ -87,7 +87,6 @@ class GameConfig:
     heat_decay: int = 1  # per tick
     hot_threshold: int = 30  # heat >= this: the router is hot
     heat_max: int = 100
-    hot_forward_interval: int = 2  # a hot router forwards once every N ticks
     purge_cooldown: int = 0  # extra minimum ticks between two purges at one router (0: heat only)
 
     # --- integrity & score ------------------------------------------------
@@ -102,7 +101,6 @@ class GameConfig:
             "server_buffer": self.server_buffer,
             "quarantine_capacity": self.quarantine_capacity,
             "quarantine_destroy_ticks": self.quarantine_destroy_ticks,
-            "hot_forward_interval": self.hot_forward_interval,
             "integrity": self.integrity,
         }
         for name, value in positive.items():

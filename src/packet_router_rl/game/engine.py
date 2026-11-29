@@ -228,8 +228,8 @@ class Game:
 
         Heat is the purge's resource. The purge heats the router itself, so it
         cannot purge again until it cools down, and vents heat into its
-        neighbours, which then forward at half speed and cannot purge either
-        while hot. Purging twice in one area soon is therefore impossible.
+        neighbours, which cannot purge either while hot. Purging twice in one
+        area soon is therefore impossible.
         """
         if not self.can_purge(router):
             return False
@@ -398,18 +398,14 @@ class Game:
             self._emit(EventKind.QUARANTINED, q.name, packet)
 
     def _route(self, router: Router, t: int) -> None:
-        """Forward the held packet through the gate, then take the next one in.
-
-        A hot router forwards only once every ``hot_forward_interval`` ticks.
-        """
+        """Forward the held packet through the gate, then take the next one in."""
         packet = router.slot
         if packet is not None and t >= router.next_forward_at:
             out = self.links[router.outputs[router.gate]]
             if out.cells[0] is None:
                 out.cells[0] = packet
                 router.slot = None
-                hot = router.heat >= self.config.hot_threshold
-                router.next_forward_at = t + (self.config.hot_forward_interval if hot else 1)
+                router.next_forward_at = t + 1
         if router.slot is None:
             n = len(router.inputs)
             for k in range(n):
