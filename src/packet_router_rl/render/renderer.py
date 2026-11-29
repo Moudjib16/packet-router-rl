@@ -45,7 +45,6 @@ from .theme import (
     HOT,
     LINK_ENTRY,
     LINK_IDLE,
-    OK,
     PACKET_COLORS,
     PACKET_NAMES,
     PACKET_SIZE,
@@ -313,7 +312,8 @@ class Renderer:
             elif k is EventKind.TOGGLE:
                 self._effects.append(_Effect("toggle", e.node, ACCENT, now, 0.25))
             elif k in (EventKind.DELIVERED, EventKind.PRIORITY_ON_TIME, EventKind.PRIORITY_LATE):
-                color = PACKET_COLORS[PacketKind.PRIORITY] if k is EventKind.PRIORITY_ON_TIME else OK
+                kind = PacketKind.PRIORITY if k is EventKind.PRIORITY_ON_TIME else PacketKind.NORMAL
+                color = PACKET_COLORS[kind]  # the card flashes the colour of what arrived
                 self._pulses[e.node] = (color, now)
             elif k is EventKind.QUARANTINED:
                 self._pulses[e.node] = (FIREWALL, now)
@@ -334,7 +334,7 @@ class Renderer:
                 self._burst(self.layout.cards[e.node].center, 30, (DANGER, HOT, TEXT), now, 260, 0.9, 8)
                 trauma = max(trauma, TRAUMA["crash"])
             elif k is EventKind.SERVER_RECOVERED:
-                self._popups.append(_Popup("ONLINE", OK, self._popup_anchor(e.node), now))
+                self._popups.append(_Popup("ONLINE", ACCENT, self._popup_anchor(e.node), now))
             elif k is EventKind.DDOS_BURST:
                 self._effects.append(_Effect("flash", e.node, DANGER, now, 1.0))
             elif k is EventKind.WAVE_START:
@@ -342,7 +342,7 @@ class Renderer:
                 self._start_banner(wave, now)
         for node, total in points.items():
             if node:
-                color = OK if total > 0 else (DANGER if total <= -5 else TEXT_DIM)
+                color = TEXT if total > 0 else (DANGER if total <= -5 else TEXT_DIM)
                 text = f"+{total}" if total > 0 else f"−{-total}"
                 self._popups.append(_Popup(text, color, self._popup_anchor(node), now))
         if self.sfx is not None:
@@ -704,7 +704,12 @@ class Renderer:
         surface.blit(title, (x, y))
         tag = self.fonts.text(SERVER_TAGS[server.name], 11, TEXT_DIM, bold=True)
         surface.blit(tag, (x + title.get_width() + 8, y + 7))
-        status, color = ("DOWN", DANGER) if crashed else ("ONLINE", OK)
+        if crashed:
+            status, color = "DOWN", DANGER
+        elif n >= cap - 3:
+            status, color = "NEAR FULL", WARNING  # said in words too, not only by the border
+        else:
+            status, color = "ONLINE", TEXT_DIM
         st = self.fonts.text(status, 11, color, bold=True)
         surface.blit(st, st.get_rect(topright=(rect.right - 14, y + 7)))
         shapes.circle(surface, (rect.right - 22 - st.get_width(), y + 14), 4, color)
@@ -891,7 +896,7 @@ class Renderer:
         rest = bar.copy()  # the breather at the end of the wave
         rest.width = round(bar.width * cfg.wave_rest_ticks / cfg.wave_ticks)
         rest.right = bar.right
-        shapes.rounded_rect(surface, rest, lerp_color(CELL, OK, 0.35), 3)
+        shapes.rounded_rect(surface, rest, lerp_color(CELL, ACCENT, 0.3), 3)
         progress = bar.copy()
         progress.width = max(3, int(bar.width * game.wave_tick / cfg.wave_ticks))
         shapes.rounded_rect(surface, progress, ACCENT, 3)
@@ -911,7 +916,7 @@ class Renderer:
         surface.blit(chip, chip.get_rect(center=box.center))
         chips = []
         if paused and not game.done:
-            chips.append(("PAUSED", WARNING))
+            chips.append(("PAUSED", TEXT))
         if self.sfx is not None and self.sfx.muted:
             chips.append(("MUTED", TEXT_DIM))
         if self.mode_label:
@@ -965,7 +970,7 @@ class Renderer:
         # integrity pips
         surface.blit(self.fonts.text("INTEGRITY", 11, TEXT_DIM, bold=True), (integ_x, 10))
         level = game.integrity / cfg.integrity
-        color = OK if level > 0.5 else (WARNING if level > 0.2 else DANGER)
+        color = TEXT if level > 0.5 else (WARNING if level > 0.2 else DANGER)
         for i in range(cfg.integrity):
             pip = pygame.Rect(round(integ_x + i * step), 28, pip_w, 22)
             if i < game.integrity:
@@ -1068,7 +1073,7 @@ class Renderer:
             if won
             else f"Integrity reached 0 in wave {game.wave + 1}"
         )
-        t = self.fonts.text(title, 32, OK if won else DANGER, bold=True)
+        t = self.fonts.text(title, 32, ACCENT if won else DANGER, bold=True)
         surface.blit(t, t.get_rect(center=(box.centerx, box.top + 52)))
         s = self.fonts.text(sub, 15, TEXT_DIM)
         surface.blit(s, s.get_rect(center=(box.centerx, box.top + 88)))
@@ -1143,7 +1148,7 @@ class Renderer:
         surface.blit(self.fonts.text("Click a link to route that router's packets along it.", 15, TEXT, bold=True), (box.left + 40, y))
         y += 26
         surface.blit(self.fonts.text("Each new rule is explained when its wave starts. H shows all the rules.", 14, TEXT_DIM), (box.left + 40, y))
-        start = self.fonts.text(self.help_prompt, 16, OK, bold=True)
+        start = self.fonts.text(self.help_prompt, 16, ACCENT, bold=True)
         surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))
 
     def _draw_help(self, surface) -> None:
@@ -1178,5 +1183,5 @@ class Renderer:
         y += 14
         controls = "Click a link: route there     Click a router / 1-6: next output     Right-click / Shift+1-6: purge     Space: pause     M: mute"
         surface.blit(self.fonts.text(controls, 13, TEXT_DIM), (box.left + 40, y))
-        start = self.fonts.text(self.help_prompt, 16, OK, bold=True)
+        start = self.fonts.text(self.help_prompt, 16, ACCENT, bold=True)
         surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))

@@ -24,11 +24,16 @@ LINK_ENTRY: Color = (44, 74, 104)
 CELL: Color = (24, 31, 48)
 CELL_EDGE: Color = (37, 47, 70)
 
+# Interface states. The packet colours (green, yellow, red) are kept for
+# packets only, so a coloured border never reads as a kind of traffic:
+#   normal state -> quiet text colours, nothing lights up
+#   positive outcome, prompts -> ACCENT
+#   overload and threats on their way -> WARNING orange (also the heat colour)
+#   damage (crash, leak, breach) -> DANGER red, the colour of the attack causing it
 FIREWALL: Color = (167, 139, 250)  # purge
 HOT: Color = (251, 146, 60)
+WARNING: Color = HOT
 DANGER: Color = (239, 68, 68)
-WARNING: Color = (245, 158, 11)
-OK: Color = (74, 222, 128)
 
 PACKET_COLORS: dict[PacketKind, Color] = {
     PacketKind.NORMAL: (74, 222, 128),  # green
