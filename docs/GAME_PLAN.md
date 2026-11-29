@@ -49,6 +49,7 @@ Everything in the project brief is implemented as written. These are the points 
 | Red packet reaching a server | −5, −1 integrity, and it **takes a buffer slot** | A DDoS should also eat server capacity |
 | Red packet at a crashed server | Still a leak | One simple rule: red reaching a server = leak |
 | Valid packets in the buffer when a server crashes | Each counts as **lost** (−1) on top of the −5 crash | Every packet ends with exactly one outcome |
+| Server crash and integrity | A crash also costs **1 integrity** (`crash_integrity`) | A downed server is a successful attack on availability; without it, crashes never changed the outcome (§4) |
 | Valid packet sent to Q | Lost at once, takes no Q slot | Q capacity is for red packets |
 | Red packet spawning on a full entry link | **Attack traffic retries**: it waits in a backlog at the entry and enters as soon as there is room (before new packets). The backlog holds at most **4** red packets (`entry_backlog_limit`); one more **overflows the entry and leaks** (−5, −1 integrity). A valid packet finding the entry full is lost (−1) | First version dropped red packets for free; the balance pass showed this made congestion a free weapon against DDoS (§4). Retrying also lets a burst crowd out real traffic, as a real DDoS does. The limit stops a jammed entry from holding attacks back forever |
 | DDoS burst timing | 1 red packet per tick for 8 ticks from one entry; 1 burst in wave 4 rising to 3 in wave 10 | "8 in a row" |
@@ -130,7 +131,7 @@ The game is hard but beatable, and there is a wide gap between random play and g
 
 | Setting | First value | Final value | Reason |
 |---|---|---|---|
-| `server_service_ticks` | (2, 3, 4) | **(3, 4, 6)** | With (2, 3, 4), valid traffic peaks at ~0.39 packets/tick while S1 alone serves 0.5, so "always send to S1" never crashed it (0.1 crashes per game) and the overheat trap did not exist. With (3, 4, 6), always-S1 crashes 4.7 times per game and scores 28% less (931 vs 1290), while balanced routing is unaffected (0 crashes). |
+| `server_service_ticks` | (2, 3, 4) | **(3, 4, 6)**, later (5, 6, 8) (see below) | With (2, 3, 4), valid traffic peaks at ~0.39 packets/tick while S1 alone serves 0.5, so "always send to S1" never crashed it (0.1 crashes per game) and the overheat trap did not exist. With (3, 4, 6), always-S1 crashes 4.7 times per game and scores 28% less (931 vs 1290), while balanced routing is unaffected (0 crashes). |
 | `spawn_rate_last` | 0.25 | **0.20** | At 0.25 the best scripted strategy never won (0/20, mean wave 9.0); at 0.20 a strong strategy wins sometimes. |
 | Red packet at a full entry | dropped | **waits and retries** | With dropping, the heat slowdown *helped* the player: hot routers backed traffic up and ~14 red packets per game vanished for free. With retries, nothing vanishes for free, and turning the slowdown off no longer changes the outcome (mean wave 9.4 in both cases), so heat is a real trade-off: it costs valid packets at full entries and slows red arrivals into Q. |
 
@@ -196,10 +197,23 @@ Now a router may purge only **while it is not hot**, and a purge heats the route
 
 Heat is now worth about 0.7 waves through the purges it blocks; the half-speed slowdown on its own matters little.
 
+### Server overheat: crashes cost integrity
+
+After the layout and firewall changes, crashes never changed the outcome: integrity alone decides the game, and a crash only cost score. Sending every valid packet to S1 crashed it about once per game with (3, 4, 6) and still reached the same wave as balanced routing. Two changes make the trap real: a crash now costs **1 integrity**, and servers are slower, **(5, 6, 8) ticks per packet**, so S1 alone serves 0.2 packets/tick (less than mid-game traffic) while the three together serve 0.49 (more than the last wave's 0.39). 20 seeds, mean wave reached and crashes per game:
+
+| Servers, crash cost | Balanced routing | Everything to S1 |
+|---|---|---|
+| (3, 4, 6), score only (before) | 8.3, 0 crashes | 8.4, 1.1 crashes |
+| (3, 4, 6), 1 integrity | 8.3, 0 crashes | 8.3, 1.1 crashes |
+| (5, 6, 8), score only | 8.3, 0 crashes | 8.4, 6.8 crashes |
+| (5, 6, 8), 1 integrity (now) | 8.3, 0 crashes | 7.8, 5.5 crashes |
+
+Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of valid packets delivered, the same wave with the agent's action budget), while the fastest-server plan now loses about half a wave and 5 integrity to crashes.
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.
-- Leaks, not crashes or congestion, are what ends good games: 10 integrity against ~400 red packets per game means a winning player blocks about 98% of them.
+- Leaks are what end good games: 10 integrity against ~400 red packets per game means a winning player blocks about 98% of them. Crashes end careless ones.
 
 ## 5. Later phases (not part of this one)
 

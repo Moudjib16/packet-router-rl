@@ -35,11 +35,12 @@ class GameConfig:
 
     # --- servers (S1, S2, S3) ---------------------------------------------
     server_buffer: int = 10  # a server crashes when its buffer reaches this
-    # Ticks per packet. The first design had (2, 3, 4); with it, sending every
-    # packet to S1 never overloaded it, so the overheat trap did not exist
-    # (see docs/GAME_PLAN.md, section 4).
-    server_service_ticks: tuple[int, int, int] = (3, 4, 6)
+    # Ticks per packet. S1 alone (0.2 packets/tick) cannot keep up with
+    # mid-game traffic, while the three together (0.49) can: sending every
+    # packet to the fastest server is a trap (see docs/GAME_PLAN.md, section 4).
+    server_service_ticks: tuple[int, int, int] = (5, 6, 8)
     crash_ticks: int = 50
+    crash_integrity: int = 1  # integrity lost when a server crashes
 
     # --- quarantine -------------------------------------------------------
     quarantine_capacity: int = 6

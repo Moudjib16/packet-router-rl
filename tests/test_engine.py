@@ -244,6 +244,7 @@ def test_full_buffer_crashes_the_server():
     assert len(s3.buffer) == 0
     assert game.losses[LossReason.CRASH_WIPE] == 9  # 8 + the arriving one, not the red one
     assert game.score == -5 - 9
+    assert game.integrity == game.config.integrity - game.config.crash_integrity  # availability lost
 
     # While down, every packet sent to it is lost.
     link(game, "R6", "S3").cells[-1] = packet(G)

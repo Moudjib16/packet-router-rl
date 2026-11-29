@@ -366,13 +366,18 @@ class Game:
             self._crash(server, t)
 
     def _crash(self, server: Server, t: int) -> None:
-        """Buffer bloat: the server wipes its buffer and goes down for a while."""
+        """Buffer bloat: the server wipes its buffer and goes down for a while.
+
+        A downed server is a successful attack on availability, so it also costs
+        integrity (``crash_integrity``): overloading servers can lose the game.
+        """
         for packet in server.buffer:
             if packet.kind.is_valid:
                 self._emit(EventKind.LOST, server.name, packet, LossReason.CRASH_WIPE)
         server.buffer.clear()
         server.progress = 0
         server.crashed_until = t + self.config.crash_ticks
+        self.integrity = max(0, self.integrity - self.config.crash_integrity)
         self._emit(EventKind.SERVER_CRASH, server.name)
 
     def _arrive_at_quarantine(self, packet: Packet) -> None:

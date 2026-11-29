@@ -12,7 +12,7 @@ The player points router gates to balance the load across servers, and fires fir
 Each packet type has its own shape as well as its own colour, so the game stays playable with colour blindness.
 
 Two original mechanics:
-- **Server overheat (buffer bloat):** a server whose buffer reaches 10/10 crashes for 5 s and loses its buffer, so always using the fastest server is a trap.
+- **Server overheat (buffer bloat):** a server whose buffer reaches 10/10 crashes for 5 s, loses its buffer and costs 1 integrity. The fastest server alone cannot keep up with mid-game traffic, so always using it is a trap.
 - **Thermal firewall:** a purge destroys red packets in a router and on the links into it, but heats that router and its neighbours. Hot routers run at half speed and cannot purge until they cool down (about 3 s after a purge), so purging twice in one area soon is impossible.
 
 We train a **MaskablePPO** agent with a custom weight-sharing network and compare it to a rule-based agent.
