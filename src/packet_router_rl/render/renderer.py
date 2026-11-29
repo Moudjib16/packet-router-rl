@@ -165,6 +165,8 @@ class Renderer:
         self._shake_t = 0.0
         self._last_draw: float | None = None
         self.shake = (0, 0)
+        self._blade: dict[int, float] = {}  # router index -> drawn switch-blade angle (radians)
+        self._last_world_draw: float | None = None
 
     def on_tick(self, events: list[Event], now: float) -> None:
         self._prev = self._cur
@@ -422,6 +424,9 @@ class Renderer:
     ) -> None:
         """The network alone (no HUD, footer or overlays); the menu draws it as a backdrop."""
         hover = preview.index if preview is not None else None
+        dt = 0.0 if self._last_world_draw is None else max(0.0, min(0.1, now - self._last_world_draw))
+        self._last_world_draw = now
+        self._swing_blades(dt)
         surface.blit(self._grid, (0, 0))
         if preview is not None:
             self._draw_action_halos(surface, preview)
@@ -611,6 +616,46 @@ class Renderer:
                 shapes.packet(surface, PacketKind.MALICIOUS, (box.left + 11, box.centery), 8)
                 surface.blit(text, text.get_rect(midleft=(box.left + 19, box.centery)))
 
+    def _output_angle(self, router: Router, output: int) -> float:
+        a, b = self.layout.link_ends[router.outputs[output]]
+        return math.atan2(b[1] - a[1], b[0] - a[0])
+
+    def _swing_blades(self, dt: float) -> None:
+        """Ease each switch blade towards its gate's output (a short, snappy swing)."""
+        k = 1 - math.exp(-dt * 22)
+        for router in self.game.routers:
+            target = self._output_angle(router, router.gate)
+            angle = self._blade.get(router.index)
+            if angle is None:
+                self._blade[router.index] = target
+                continue
+            diff = (target - angle + math.pi) % math.tau - math.pi
+            self._blade[router.index] = target if abs(diff) < 1e-3 else angle + diff * k
+
+    def _draw_switch(self, surface, router: Router) -> None:
+        """The gate as a railway switch: a socket per output, and a blade that
+        swings to the one in use. The game's one signature element."""
+        cx, cy = self.layout.node[router.name]
+        socket = lerp_color(PANEL_HI, TEXT_DIM, 0.35)
+        for o in range(len(router.outputs)):
+            ang = self._output_angle(router, o)
+            ux, uy = math.cos(ang), math.sin(ang)
+            self._thick_line(
+                surface,
+                (cx + ux * (ROUTER_RADIUS - 9), cy + uy * (ROUTER_RADIUS - 9)),
+                (cx + ux * (ROUTER_RADIUS - 2), cy + uy * (ROUTER_RADIUS - 2)),
+                4,
+                socket if o != router.gate else lerp_color(PANEL_HI, ACCENT, 0.5),
+            )
+        ang = self._blade.get(router.index, self._output_angle(router, router.gate))
+        ux, uy = math.cos(ang), math.sin(ang)
+        pivot = (cx - ux * 8, cy - uy * 8)
+        tip = (cx + ux * (ROUTER_RADIUS + 12), cy + uy * (ROUTER_RADIUS + 12))
+        self._thick_line(surface, pivot, tip, 6, ACCENT)
+        shapes.circle(surface, tip, 3, ACCENT)
+        shapes.circle(surface, pivot, 5, ACCENT)
+        shapes.circle(surface, pivot, 2, PANEL_HI)
+
     def _draw_router_body(self, surface, router: Router, now: float, hovered: bool) -> None:
         cfg = self.game.config
         c = self.layout.node[router.name]
@@ -635,14 +680,7 @@ class Renderer:
         edge = heat_color(router.heat, cfg.heat_max) if router.heat > 0 else lerp_color(PANEL_HI, ACCENT, 0.6)
         shapes.ring(surface, c, ROUTER_RADIUS, edge, 3 if hot else 2)
 
-        # gate pointer toward the active output
-        a, b = self.layout.link_ends[router.output_link]
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        d = math.hypot(dx, dy) or 1.0
-        ux, uy = dx / d, dy / d
-        base = (c[0] + ux * (ROUTER_RADIUS + 3), c[1] + uy * (ROUTER_RADIUS + 3))
-        tip = (c[0] + ux * (ROUTER_RADIUS + 14), c[1] + uy * (ROUTER_RADIUS + 14))
-        shapes.polygon(surface, [tip, (base[0] - uy * 7, base[1] + ux * 7), (base[0] + uy * 7, base[1] - ux * 7)], ACCENT)
+        self._draw_switch(surface, router)
 
     def _draw_router_labels(self, surface, router: Router) -> None:
         cfg = self.game.config

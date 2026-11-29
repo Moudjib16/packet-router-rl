@@ -166,7 +166,6 @@ class MenuView:
     def draw_title(self, surface: pygame.Surface, menu: Menu, now: float, last_result: str | None = None) -> None:
         surface.blit(self._shade, (0, 0))
         x = 96
-        surface.blit(self._spaced("NETWORK DEFENSE", 12, ACCENT, 3), (x + 2, 112))
         surface.blit(self.fonts.text("PACKET ROUTER", 64, TEXT, bold=True), (x - 3, 128))
         pulse = 0.5 + 0.5 * math.sin(now * 2.2)
         shapes.rounded_rect(surface, pygame.Rect(x, 225, 44, 4), lerp_color(ACCENT, TEXT, 0.25 * pulse), 2)
@@ -190,7 +189,7 @@ class MenuView:
             card.topright = (WIDTH - 28, 28)
             shapes.rounded_rect(surface, card, PANEL, 12)
             shapes.rounded_rect(surface, card, BORDER, 12, width=1)
-            surface.blit(self._spaced("LAST GAME", 11, TEXT_DIM, 2), (card.x + 16, card.y + 12))
+            surface.blit(self.fonts.text("Last game", 12, TEXT_DIM), (card.x + 16, card.y + 11))
             surface.blit(self.fonts.text(last_result, 15, TEXT, bold=True), (card.x + 16, card.y + 30))
 
         self._keys_hint(surface, [("↑ ↓", "choose"), ("Enter", "select"), ("Esc", "quit")], x, FOOTER_TOP + 8)
@@ -198,7 +197,6 @@ class MenuView:
     def draw_settings(self, surface: pygame.Surface, menu: Menu, now: float) -> None:
         surface.blit(self._shade, (0, 0))
         x = 96
-        surface.blit(self._spaced("PACKET ROUTER", 12, ACCENT, 3), (x + 2, 112))
         surface.blit(self.fonts.text("Settings", 44, TEXT, bold=True), (x - 2, 128))
         surface.blit(self.fonts.text("Changes apply right away.", 16, TEXT_DIM), (x, 192))
         self._draw_items(surface, menu, x, 244, 460, now)

@@ -199,7 +199,7 @@ def test_a_full_game_reaches_the_end_screen_and_returns_to_the_menu(session):
     while not session.game.done:
         session.advance(0.25, 0.0)
     session.draw(0.0)
-    assert session.last_result and "pts" in session.last_result
+    assert session.last_result and "points" in session.last_result
     session.on_key(key(pygame.K_SPACE))  # ignored once the game is over
     assert session.game.done
     session.on_key(key(pygame.K_ESCAPE))

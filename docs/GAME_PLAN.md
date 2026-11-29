@@ -218,6 +218,12 @@ Pressure used to rise without a break for five minutes. Now nothing spawns in th
 
 The help screen used to list every rule before the first tick. The first game now opens on a short quick start (goal, the three packets, how to route) and each early wave's banner introduces one idea, held on screen longer: wave 1 routing, wave 2 red packets and Q, wave 3 purge and heat, wave 4 DDoS bursts, wave 5 server crashes. The full rules stay one key away (H, or How to play in the menu).
 
+### Visual language
+
+- **Colours mean one thing each.** Green, yellow and red are for packets only. Normal states stay quiet (plain text colours), positive outcomes and prompts use the cyan accent, overload and incoming threats are orange (the heat colour; a filling server also says NEAR FULL in words), and damage is red, the colour of the attack that caused it.
+- **Figure and ground.** Live routes and packets stand out; links no gate uses, and empty cells (small dots), stay in the background.
+- **One signature element.** Each gate is drawn as a railway switch: a socket per output and a blade that swings to the output in use, which is exactly what a gate does.
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.

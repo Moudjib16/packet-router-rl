@@ -484,7 +484,7 @@ class PlaySession:
         if self.game.done and not self.result_recorded:
             self.result_recorded = True
             outcome = "secured" if self.game.outcome is Outcome.WON else "breached"
-            self.last_result = f"{self.game.score} pts  ·  wave {self.game.wave + 1}  ·  {outcome}"
+            self.last_result = f"{self.game.score} points, wave {self.game.wave + 1}, {outcome}"
             if self.game.start_wave:
                 self.last_result += "  (practice)"
             self.log_game()
@@ -517,7 +517,7 @@ class PlaySession:
             self.view.draw_countdown(canvas, self.countdown_left)
         elif top == "pause":
             g = self.game
-            subtitle = f"Wave {g.wave + 1} / {g.config.n_waves}   ·   score {g.score}   ·   seed {g.seed}"
+            subtitle = f"Wave {g.wave + 1} of {g.config.n_waves}, score {g.score}, seed {g.seed}"
             self.view.draw_pause(canvas, self.pause_menu, now, subtitle)
 
     def _set_cursor(self, clickable: bool) -> None:
