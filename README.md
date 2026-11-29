@@ -35,7 +35,7 @@ uv sync
 | `uv run tensorboard --logdir logs` | Watch training curves (SB3 curves and the total reward of every episode) |
 | `uv run test.py [--model models/best_model.zip --games 500]` | Evaluate the RL, rule-based and random agents on seeds 0–499 → `results/evaluation.csv`, `summary.csv`, `stats.csv` |
 | `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl`, `rule` or `random`); Space pauses, Up / Down change speed, R replays the seed |
-| `uv run jupyter notebook evaluate.ipynb` | Plots and tables *(not written yet)* |
+| `uv run jupyter notebook evaluate.ipynb` | Learning curves, evaluation plots and tables (reads `logs/` and `results/`, saves PNGs to `figures/`) |
 
 ### Playing
 
