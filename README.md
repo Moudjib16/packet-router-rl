@@ -47,6 +47,7 @@ uv run pytest    # optional: check the install (about a minute)
 | `uv run train.py [--timesteps 2000000 --run smoke]` | Train the RL agent (headless) → `models/<run>/`, `logs/<run>/`, `logs/tensorboard/`, and a copy of the logs in `results/training/<run>/` |
 | `uv run train.py --run final --resume models/final/final_model.zip --timesteps 5000000` | Continue a run; its logs, validation history and best model carry on |
 | `uv run tensorboard --logdir results/training` | Training curves: SB3 curves and the total reward of every episode with its rolling mean (`episode/` tags). Use `--logdir logs` during a run |
+| `uv run python tools/progress.py --run final [--watch 60]` | Progress of a running training from another terminal: steps, speed, time left, recent games, best validation |
 | `uv run test.py [--model models/best_model.zip --games 500]` | Evaluate the RL, rule-based and random agents on seeds 0–499 → `results/evaluation.csv`, `summary.csv`, `stats.csv` |
 | `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl`, `rule` or `random`); Space pauses, Up / Down change speed, R replays the seed |
 | `uv run jupyter notebook evaluate.ipynb` | Learning curves, evaluation plots and tables (reads `results/` and `logs/`, saves PNGs to `figures/`) |

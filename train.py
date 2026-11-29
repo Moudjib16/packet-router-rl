@@ -18,6 +18,7 @@ Outputs
                                   the end of training (logs/ is not committed, this is)
 
 Watch it with: uv run tensorboard --logdir logs
+or, from another terminal: uv run python tools/progress.py --run <run>
 
 Seeds: training games use traffic seeds 10000 and up, validation games
 500-599, and test.py evaluates on 0-499, so no evaluation game is ever
@@ -121,6 +122,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--eval-freq", type=int, default=50_000, help="validate every N timesteps (total)")
     p.add_argument("--eval-games", type=int, default=20)
     p.add_argument("--resume", type=Path, help="continue training from a saved model")
+    p.add_argument("--progress-bar", action=argparse.BooleanOptionalAction, default=True,
+                   help="show a progress bar with the time left (--no-progress-bar to hide it)")
     return p.parse_args(argv)
 
 
@@ -184,7 +187,8 @@ def main(argv: list[str] | None = None) -> None:
         ]
     )
     start = time.time()
-    model.learn(total_timesteps=args.timesteps, callback=callbacks, tb_log_name=args.run, reset_num_timesteps=not args.resume)
+    model.learn(total_timesteps=args.timesteps, callback=callbacks, tb_log_name=args.run,
+                reset_num_timesteps=not args.resume, progress_bar=args.progress_bar)
     model.save(model_dir / "final_model")
     minutes = (time.time() - start) / 60
     env.close()
