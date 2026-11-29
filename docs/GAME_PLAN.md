@@ -1,7 +1,6 @@
 # Game plan: Packet Router: Cyber Defense
 
-This phase covers **the game only**: the rules engine, the pygame view and `play.py`.
-The Gymnasium environment, the RL agent, the rule-based agent and the evaluation come in later phases. The game is built so they can plug in without changes to it.
+This document records how the game was designed: the rules engine, the pygame view and `play.py` (§1–4), and how the reinforcement-learning side plugs into it (§5). The sections of §4 are in the order the changes were made, so earlier tables describe earlier versions of the rules; `game/config.py` holds the current values.
 
 ## 1. Architecture
 
@@ -10,7 +9,7 @@ The course brief asks for two modes. They map onto two layers:
 | Layer | Package | Depends on | Used by |
 |---|---|---|---|
 | **Engine** (headless mode) | `packet_router_rl.game` | numpy only | RL env, training, tests, `play.py` |
-| **View** (interactive mode) | `packet_router_rl.render` | pygame + engine | `play.py`, later `observe.py` |
+| **View** (interactive mode) | `packet_router_rl.render` | pygame + engine | `play.py`, `observe.py` |
 
 The engine never imports pygame. It runs tick by tick and returns a list of events (delivered, leaked, crash, …), so any front end (window, Gym env, test) can react to them.
 
@@ -25,16 +24,19 @@ src/packet_router_rl/game/
   entities.py    Packet, Link, Router, Server, Quarantine
   events.py      EventKind, LossReason, Event
   spawner.py     waves, packet mix, DDoS bursts → per-tick spawn schedule
-  engine.py      Game: reset / apply(action) / tick / state queries / stats
+  engine.py      Game: reset / select / toggle / purge / step / state queries / stats
+  actions.py     the 21 discrete actions (shared by human play and the agents) and their mask
   headless.py    run_episode(policy, seed) + CLI to simulate games without a window
 src/packet_router_rl/render/
   theme.py       colours, fonts, sizes
   layout.py      screen position of every node and link cell
-  shapes.py      packet shapes (square / diamond / triangle)
+  shapes.py      packet shapes (square / triangle)
   renderer.py    draws a Game (smooth movement, effects, HUD, overlays)
   window.py      window creation, DPI awareness, scaling, mouse mapping
+  menu.py, audio.py, attract.py   title and pause menus, synthesised sound, demo behind the menu
+src/packet_router_rl/env/, agents/, models/, utils/   RL side (§5)
 play.py          human play
-tests/           pytest suite for the engine (+ a render smoke test)
+tests/           pytest suite (engine, render and play smoke tests, environment, agents, training)
 ```
 
 ## 2. Rules as implemented
@@ -271,11 +273,16 @@ With the rules above the agent won no game (mean wave 8.5). Tracing every leak s
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.
 - Leaks are what end good games: 10 integrity against ~400 red packets per game means a winning player blocks about 98% of them. Crashes end careless ones.
 
-## 5. Later phases (not part of this one)
+## 5. The reinforcement-learning side
 
-1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(21)` action from `game/actions.py` = no-op + 14 gate selections + 6 purges, with `valid_actions()` as the action mask, reward).
-2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
-3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.
+| Part | File | Role |
+|---|---|---|
+| Environment | `env/router_env.py` | Gymnasium wrapper around `Game` (below) |
+| Rule-based agent | `agents/rule_based.py` | the baseline: one most-urgent action per decision |
+| Policy network | `models/feature_extractor.py` | weight-sharing encoders for links, routers and servers, then policy and value heads |
+| Training | `train.py`, `utils/callbacks.py` | MaskablePPO, 8 parallel games, total reward of every episode to TensorBoard and CSV, validation on seeds 500–599 |
+| Evaluation | `test.py`, `utils/evaluation.py`, `evaluate.ipynb` | RL, rule-based and random agents on seeds 0–499, metrics, Mann–Whitney tests, plots |
+| Watching | `observe.py` | one game played by an agent, with the environment's decision timing |
 
 ### The environment as built (`env/router_env.py`)
 
@@ -285,6 +292,18 @@ With the rules above the agent won no game (mean wave 8.5). Tracing every leak s
 - Seeds: training games draw their traffic seed from 10000 upwards; `reset(options={"game_seed": n})` replays a given seed, `{"start_wave": k}` starts later (curriculum).
 - Speed: about 10,000 decisions per second in one process.
 
+### Reward choice: the smoke runs
+
+Two 2M-step runs (about an hour each), the plain reward against the reward with an extra −2 per integrity point lost (`--integrity-penalty 2`), each best model then playing 100 validation games (seeds 500–599):
+
+| Model | Score | Wins | Waves | Red blocked | Delivered | Purges | Time hot |
+|---|---|---|---|---|---|---|---|
+| Plain reward | 447 | 6% | 8.56 | 94% | 79% | 89 | 63% |
+| Integrity penalty 2 | 409 | 5% | 8.37 | 93% | 78% | 118 | 84% |
+| Rule-based agent | 708 | 29% | 9.13 | 95% | 94% | 19 | 9% |
+
+The plain reward scores higher (Mann–Whitney p < 1e-5) and survives as long (p = 0.13), so the final run uses it. The penalty made the agent purge even more, not defend better. Both agents were still improving at 2M steps; their main weakness against the rule-based agent is over-purging (about 5 times as many purges), which keeps routers hot two thirds of the time and costs valid packets.
+
 ### Notes written before the environment
 
 The rule changes of §4 change some details of the planned MDP:
@@ -292,5 +311,5 @@ The rule changes of §4 change some details of the planned MDP:
 - **Actions.** `Discrete(21)` from `game/actions.py`, mask from `valid_actions(game)`; `apply_index(game, i)` applies one. Human play uses the same actions.
 - **Observation.** Per router, the purge feature becomes "ticks until it can purge" (`purge_cooldown_left`, from heat) instead of a fixed cooldown; heat and the hot flag stay. The "DDoS warning" global flag is `schedule.upcoming_bursts(tick, ddos_warning_ticks)` being non-empty (the same 3 s warning the player sees). Add a "final flush" flag (`game.flushing`) and "red packets left" (`game.red_in_network()`), since the episode no longer ends exactly at tick 3000. R5 has 2 outputs, so its gate one-hot has a padded third position.
 - **Episode length.** Up to 3000 + 150 ticks (final flush), so up to 1575 decisions at one decision every 2 ticks.
-- **Reward (to settle during the smoke run).** The planned reward is the score change / 5 plus ±10 at the end. A typical game scores several hundred points, so ±10 is worth only 50 points and a leak costs just −1 reward: the agent could trade integrity for deliveries until late in the game. Two options to compare in the 2M-step smoke run: a larger terminal term (for example ±50), or an extra −2 per integrity point lost (leak or crash) on top of the score change. Either is reward shaping and goes in the report (Ng et al., 1999); log the raw game score separately as planned.
+- **Reward (settled by the smoke runs above: plain reward).** The planned reward is the score change / 5 plus ±10 at the end. A typical game scores several hundred points, so ±10 is worth only 50 points and a leak costs just −1 reward: the agent could trade integrity for deliveries until late in the game. Two options to compare in the 2M-step smoke run: a larger terminal term (for example ±50), or an extra −2 per integrity point lost (leak or crash) on top of the score change. Either is reward shaping and goes in the report (Ng et al., 1999); log the raw game score separately as planned.
 

@@ -1,4 +1,4 @@
-"""Antialiased drawing helpers, including the three packet shapes.
+"""Antialiased drawing helpers, including the two packet shapes.
 
 Each packet type has its own shape as well as its own colour, so the game
 stays readable with colour blindness: square = normal, triangle = malicious.
