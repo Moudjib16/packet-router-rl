@@ -275,25 +275,27 @@ def test_quarantine_stores_red_and_loses_valid_packets():
     assert game.score == 1 - 1
 
 
-def test_quarantine_destroys_one_packet_every_10_ticks():
+def test_quarantine_destroys_one_packet_every_few_ticks():
     game = game_with()
+    every = game.config.quarantine_destroy_ticks
     game.quarantine.buffer.extend(packet(R) for _ in range(3))
-    run(game, 9)
+    run(game, every - 1)
     assert len(game.quarantine.buffer) == 3
     game.step()
     assert len(game.quarantine.buffer) == 2
-    run(game, 10)
+    run(game, every)
     assert len(game.quarantine.buffer) == 1
 
 
 def test_full_quarantine_is_breached():
     game = game_with()
-    game.quarantine.buffer.extend(packet(R) for _ in range(6))
+    capacity = game.config.quarantine_capacity
+    game.quarantine.buffer.extend(packet(R) for _ in range(capacity))
     link(game, "R6", "Q").cells[-1] = packet(R)
     game.step()
     assert game.counts[EventKind.LEAKED] == 1
-    assert game.integrity == 9
-    assert len(game.quarantine.buffer) == 6
+    assert game.integrity == game.config.integrity - 1
+    assert len(game.quarantine.buffer) == capacity
 
 
 # ---------------------------------------------------------------- spawning

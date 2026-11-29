@@ -44,8 +44,8 @@ class GameConfig:
     crash_integrity: int = 1  # integrity lost when a server crashes
 
     # --- quarantine -------------------------------------------------------
-    quarantine_capacity: int = 6
-    quarantine_destroy_ticks: int = 10
+    quarantine_capacity: int = 8
+    quarantine_destroy_ticks: int = 6
 
     # --- traffic ----------------------------------------------------------
     # Spawn probability per entry per tick, from the first wave to the last.
@@ -54,7 +54,7 @@ class GameConfig:
     # Share of red (malicious) packets, from the first wave to the last; the
     # rest is valid traffic.
     red_share_first: float = 0.0
-    red_share_last: float = 0.35
+    red_share_last: float = 0.22
     # Difficulty curve: wave w sits at progress (w / (n_waves - 1)) ** curve
     # between the first and last values above. 1.0 is a straight line; above 1
     # the early waves stay gentle while the player learns, and the pressure

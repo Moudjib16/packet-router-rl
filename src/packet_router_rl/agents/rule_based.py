@@ -8,15 +8,21 @@ full game state. At each decision it takes the single most urgent action:
    - 3 or more red packets are in its zone (inside it or on the links into it), or
    - a red packet is about to pass a layer-2 router that cannot send it to Q
      (R5 has no quarantine output), or
-   - a red packet is about to pass a layer-2 router while Q is nearly full.
-2. Layer-2 gates, for the packet each router handles next: a red packet goes to
-   Q when the router has a quarantine output and Q has room; a valid packet goes
-   to the server that would finish it soonest (buffer x service time, crashed
-   servers excluded). The gate only moves to another server when that server is
-   clearly better, so actions are not wasted on small differences.
-3. Layer-1 gates: a red packet is steered towards a router with a quarantine
+   - a red packet is about to pass a layer-2 router while Q has no room left
+     (counting the red packets already on their way to Q).
+2. Layer-2 gates to Q: a router forwards a packet every tick but the agent acts
+   every 2 ticks, so it looks at the next 2 packets each router will forward.
+   If one is red and the router has a quarantine output (and Q has room), the
+   gate goes to Q now: losing a valid packet to Q (-1) is far cheaper than a
+   leak (-5 and 1 integrity). This is checked for every router before any
+   load balancing.
+3. Layer-2 gates to servers: otherwise the gate goes to the server that would
+   finish the next packet soonest (buffer x service time, crashed or nearly
+   full servers excluded), but only when that server is clearly better, so
+   actions are not wasted on small differences.
+4. Layer-1 gates: a red packet is steered towards a router with a quarantine
    output (R4 or R6); valid traffic goes to the less loaded router.
-4. Otherwise, do nothing.
+5. Otherwise, do nothing.
 
 Its blind spots are deliberate and are what the RL agent can improve on: it
 purges greedily without weighing the heat it creates (which blocks the
@@ -50,23 +56,38 @@ class RuleBasedAgent:
 
     # ------------------------------------------------------------- helpers
     @staticmethod
-    def next_packet(game: Game, r: int):
-        """The packet router ``r`` forwards next: the one it holds, else the one it pulls next."""
+    def upcoming(game: Game, r: int, count: int = 2) -> list:
+        """The next ``count`` packets router ``r`` will forward: the one it holds, then
+        the ones waiting at the end of its input links, in round-robin order."""
         router = game.routers[r]
-        if router.slot is not None:
-            return router.slot
+        packets = [router.slot] if router.slot is not None else []
         n = len(router.inputs)
         for k in range(n):
             link = game.links[router.inputs[(router.next_input + k) % n]]
             if link.cells[-1] is not None:
-                return link.cells[-1]
-        return None
+                packets.append(link.cells[-1])
+        return packets[:count]
+
+    @classmethod
+    def next_packet(cls, game: Game, r: int):
+        """The packet router ``r`` forwards next, if any."""
+        nxt = cls.upcoming(game, r, 1)
+        return nxt[0] if nxt else None
 
     @staticmethod
     def zone_reds(game: Game, r: int) -> int:
         router = game.routers[r]
         n = sum(p.kind is _RED for i in router.inputs for p in game.links[i].packets())
         return n + (router.slot is not None and router.slot.kind is _RED)
+
+    @staticmethod
+    def quarantine_room(game: Game) -> int:
+        """Free Q slots once the red packets already on the links into Q arrive."""
+        q = game.quarantine
+        on_the_way = sum(
+            p.kind is _RED for i in topo.SINK_INPUT_LINKS[topo.QUARANTINE] for p in game.links[i].packets()
+        )
+        return q.capacity - len(q.buffer) - on_the_way
 
     @staticmethod
     def server_cost(game: Game, name: str) -> float:
@@ -86,8 +107,7 @@ class RuleBasedAgent:
 
     # --------------------------------------------------------------- rules
     def _purge(self, game: Game) -> int | None:
-        q = game.quarantine
-        q_tight = len(q.buffer) >= q.capacity - 1
+        q_tight = self.quarantine_room(game) <= 1
         best, best_reds = None, 0
         for r, name in enumerate(topo.ROUTERS):
             if not game.can_purge(r):
@@ -95,27 +115,31 @@ class RuleBasedAgent:
             reds = self.zone_reds(game, r)
             urgent = False
             if name in topo.LAYER2:
-                nxt = self.next_packet(game, r)
+                red_soon = any(p.kind is _RED for p in self.upcoming(game, r))
                 no_q = topo.QUARANTINE not in topo.GATE_OUTPUTS[name]
-                urgent = nxt is not None and nxt.kind is _RED and (no_q or q_tight)
+                urgent = red_soon and (no_q or q_tight)
             if (reds >= self.purge_threshold or urgent) and reds > best_reds:
                 best, best_reds = r, reds
         return None if best is None else action_index(Action.purge(best))
 
+    def _layer2_quarantine(self, game: Game) -> int | None:
+        # Routers holding a red packet first: it leaves this tick.
+        order = sorted((_IDX[n] for n in topo.LAYER2), key=lambda r: not (game.routers[r].slot and game.routers[r].slot.kind is _RED))
+        for r in order:
+            router = game.routers[r]
+            if topo.QUARANTINE not in router.targets or self.quarantine_room(game) <= 0:
+                continue
+            if any(p.kind is _RED for p in self.upcoming(game, r)) and router.target != topo.QUARANTINE:
+                return self.select(game, r, topo.QUARANTINE)
+        return None
+
     def _layer2(self, game: Game) -> int | None:
-        # Routers holding a packet first: their decision is due this tick.
         order = sorted((_IDX[n] for n in topo.LAYER2), key=lambda r: game.routers[r].slot is None)
         for r in order:
             router = game.routers[r]
-            nxt = self.next_packet(game, r)
-            if nxt is None:
-                continue
-            q = game.quarantine
-            if nxt.kind is _RED:
-                if topo.QUARANTINE in router.targets and not q.is_full:
-                    if router.target != topo.QUARANTINE:
-                        return self.select(game, r, topo.QUARANTINE)
-                continue  # handled by a purge, or nothing better to do
+            soon = self.upcoming(game, r)
+            if not soon or any(p.kind is _RED for p in soon):
+                continue  # nothing to route, or red on its way (quarantine rule or purge)
             servers = [t for t in router.targets if t != topo.QUARANTINE]
             best = min(servers, key=lambda s: self.server_cost(game, s))
             current = router.target
@@ -145,7 +169,7 @@ class RuleBasedAgent:
     def act(self, game: Game) -> int:
         if game.done:
             return NOOP
-        for rule in (self._purge, self._layer2, self._layer1):
+        for rule in (self._purge, self._layer2_quarantine, self._layer2, self._layer1):
             action = rule(game)
             if action is not None:
                 return action

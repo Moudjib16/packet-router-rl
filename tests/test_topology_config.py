@@ -51,7 +51,7 @@ def test_config_derived_values():
     assert cfg.wave_of(0) == 0 and cfg.wave_of(299) == 0 and cfg.wave_of(300) == 1
     assert cfg.wave_of(2999) == 9
     assert cfg.red_share(0) == 0.0
-    assert cfg.red_share(9) == pytest.approx(0.35)
+    assert cfg.red_share(9) == pytest.approx(cfg.red_share_last) and cfg.red_share_last > 0
     rates = [cfg.spawn_rate(w) for w in range(10)]
     assert rates == sorted(rates) and rates[0] < rates[-1]
     reds = [cfg.red_share(w) for w in range(10)]

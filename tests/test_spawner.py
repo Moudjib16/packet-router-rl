@@ -59,8 +59,8 @@ def test_nothing_spawns_during_the_breather_at_the_end_of_each_wave(seed):
 
 def test_last_wave_mix():
     shares, _ = _kind_shares(9)
-    assert shares[PacketKind.NORMAL] == pytest.approx(0.65, abs=0.03)
-    assert shares[PacketKind.MALICIOUS] == pytest.approx(0.35, abs=0.03)
+    assert shares[PacketKind.MALICIOUS] == pytest.approx(CFG.red_share_last, abs=0.03)
+    assert shares[PacketKind.NORMAL] == pytest.approx(1 - CFG.red_share_last, abs=0.03)
 
 
 @pytest.mark.parametrize("seed", range(10))

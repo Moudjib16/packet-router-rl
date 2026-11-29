@@ -82,7 +82,7 @@ Each task ends with passing tests and one commit.
 |---|---|---|
 | T0 | This plan | Committed |
 | T1 | `config.py` + `topology.py` | Links of 4 cells (18 at first, 17 since R5 lost its Q output); every entry can reach S1, S2, S3 and Q; tests pass |
-| T2 | `spawner.py` | Same seed ⇒ same schedule; red share 0% → 35% (first version: green/yellow/red 85/15/0 → 50/15/35); bursts only from wave 4; tests pass |
+| T2 | `spawner.py` | Same seed ⇒ same schedule; red share ramps from 0% (first version: green/yellow/red 85/15/0 → 50/15/35); bursts only from wave 4; tests pass |
 | T3 | `entities.py`, `events.py`, `engine.py`: movement, routers, gates, servers, **server overheat**, Q, score, integrity, win/loss | Rule tests for each mechanic; a packet-conservation test (every spawned packet is in flight or has exactly one outcome) |
 | T4 | **Thermal firewall**: purge, heat, hot routers, cooldown, action mask | Purge / heat / cooldown tests pass |
 | T5 | `headless.py` + balance pass | `python -m packet_router_rl.game.headless` runs games without a window; idle and random play lose, simple scripted play survives longer; numbers recorded below |
@@ -216,7 +216,7 @@ With heat as the purge resource, the half-speed slowdown of hot routers changed 
 
 ### Priority packets removed
 
-The first version had a third packet type: yellow priority packets worth +3 if delivered within 6 s of spawning (+1 when late). No decision affected them: they arrived on time 100% of the time when the player did nothing, 99.5% with random clicks and 100% with the scripted player at the agent's action budget (30 seeds each). A tighter deadline only added noise (25 ticks: 82% scripted, 78% random), because being on time just means a short server queue, which load balancing already rewards. They were removed: traffic is now valid (green) or malicious (red), and the red share ramps from 0% in wave 1 to 35% in wave 10.
+The first version had a third packet type: yellow priority packets worth +3 if delivered within 6 s of spawning (+1 when late). No decision affected them: they arrived on time 100% of the time when the player did nothing, 99.5% with random clicks and 100% with the scripted player at the agent's action budget (30 seeds each). A tighter deadline only added noise (25 ticks: 82% scripted, 78% random), because being on time just means a short server queue, which load balancing already rewards. They were removed: traffic is now valid (green) or malicious (red), and the red share ramps from 0% in wave 1 to 35% in wave 10 (22% since the balance pass below).
 
 ### Pacing: a breather at the end of each wave
 
@@ -225,6 +225,24 @@ Pressure used to rise without a break for five minutes. Now nothing spawns in th
 ### Teaching: one new idea per wave
 
 The help screen used to list every rule before the first tick. The first game now opens on a short quick start (goal, the three packets, how to route) and each early wave's banner introduces one idea, held on screen longer: wave 1 routing, wave 2 red packets and Q, wave 3 purge and heat, wave 4 DDoS bursts, wave 5 server crashes. The full rules stay one key away (H, or How to play in the menu).
+
+### Balance pass against the rule-based agent
+
+Target: the rule-based agent (`agents/rule_based.py`, one action per decision like the RL agent) wins 20-40% of games, which leaves room for the RL agent to do better and makes it clear if it does worse. Settings were tuned on seeds 500-579 and checked on seeds 600-759, so the evaluation seeds 0-499 were never used for tuning.
+
+With the rules above the agent won no game (mean wave 8.5). Tracing every leak showed why: most red packets that got through either breached a full Q or passed a layer-2 router that had no quarantine output or no purge left, i.e. late waves brought about 0.21 red packets per tick while Q destroyed 0.1. Lowering the spawn rate or raising integrity alone did not reach the target (at most 4% wins); giving Q more capacity did:
+
+| Setting | Before | After |
+|---|---|---|
+| `red_share_last` (red share in wave 10) | 0.35 | **0.22** |
+| `quarantine_destroy_ticks` | 10 | **6** |
+| `quarantine_capacity` | 6 | **8** |
+
+| Player (after) | Wins | Mean wave reached |
+|---|---|---|
+| Rule-based agent, 160 fresh seeds | 36.2% | 9.9 |
+| Idle, 30 seeds | 0% | 4.0 |
+| Random clicks, 30 seeds | 0% | 4.5 |
 
 ### Visual language
 
