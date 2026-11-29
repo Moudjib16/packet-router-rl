@@ -243,7 +243,15 @@ The help screen used to list every rule before the first tick. The first game no
 2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
 3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.
 
-### Notes for the environment
+### The environment as built (`env/router_env.py`)
+
+- `RouterEnv` (also registered as `PacketRouter-v0`): one decision every 2 ticks, `Discrete(21)`, `action_masks()` for MaskablePPO; a masked (invalid) action does nothing.
+- Observation `Dict`: `links (2, 17, 4)` green / red packet per cell; `routers (6, 8)` gate one-hot (3 slots), heat, hot flag, time until it can purge, green / red packet held; `servers (4, 5)` for S1-S3 and Q: fill, crash time left, service time, red share of the buffer, quarantine flag; `global (13,)` integrity, wave, progress in the wave, red share of the next wave, DDoS warning, DDoS active, breather, final flush, red packets left, red waiting at each entry, time to the next wave. All values in [0, 1].
+- Reward: score change / 5 − `integrity_penalty` × integrity lost, ± the end-of-game terms (`win_bonus`, `loss_penalty`); the raw score is in `info`.
+- Seeds: training games draw their traffic seed from 10000 upwards; `reset(options={"game_seed": n})` replays a given seed, `{"start_wave": k}` starts later (curriculum).
+- Speed: about 10,000 decisions per second in one process.
+
+### Notes written before the environment
 
 The rule changes of §4 change some details of the planned MDP:
 
