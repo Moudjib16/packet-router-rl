@@ -228,3 +228,13 @@ The help screen used to list every rule before the first tick. The first game no
 1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(21)` action from `game/actions.py` = no-op + 14 gate selections + 6 purges, with `valid_actions()` as the action mask, reward).
 2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
 3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.
+
+### Notes for the environment
+
+The rule changes of §4 change some details of the planned MDP:
+
+- **Actions.** `Discrete(21)` from `game/actions.py`, mask from `valid_actions(game)`; `apply_index(game, i)` applies one. Human play uses the same actions.
+- **Observation.** Per router, the purge feature becomes "ticks until it can purge" (`purge_cooldown_left`, from heat) instead of a fixed cooldown; heat and the hot flag stay. The "DDoS warning" global flag is `schedule.upcoming_bursts(tick, ddos_warning_ticks)` being non-empty (the same 3 s warning the player sees). Add a "final flush" flag (`game.flushing`) and "red packets left" (`game.red_in_network()`), since the episode no longer ends exactly at tick 3000. R5 has 2 outputs, so its gate one-hot has a padded third position.
+- **Episode length.** Up to 3000 + 150 ticks (final flush), so up to 1575 decisions at one decision every 2 ticks.
+- **Reward (to settle during the smoke run).** The planned reward is the score change / 5 plus ±10 at the end. A typical game scores several hundred points, so ±10 is worth only 50 points and a leak costs just −1 reward: the agent could trade integrity for deliveries until late in the game. Two options to compare in the 2M-step smoke run: a larger terminal term (for example ±50), or an extra −2 per integrity point lost (leak or crash) on top of the score change. Either is reward shaping and goes in the report (Ng et al., 1999); log the raw game score separately as planned.
+
