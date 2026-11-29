@@ -1,0 +1,726 @@
+% Packet Router: Cyber Defense - project slides (RLOC 2026/2027).
+% Build from this folder:  pdflatex slides.tex && pdflatex slides.tex
+% Figures come from ../figures/ (written by evaluate.ipynb) and tables from
+% tables/ (also written by evaluate.ipynb); until they exist a placeholder box
+% is shown in their place.
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs,tabularx,array,colortbl,amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+% ---------------------------------------------------------------- look
+\definecolor{navy}{RGB}{10,14,24}
+\definecolor{panel}{RGB}{18,24,38}
+\definecolor{accent}{RGB}{14,140,200}
+\definecolor{accentlight}{RGB}{56,189,248}
+\definecolor{green}{RGB}{34,170,90}
+\definecolor{red}{RGB}{220,50,70}
+\definecolor{violet}{RGB}{124,92,220}
+\definecolor{heat}{RGB}{235,120,30}
+\definecolor{dim}{RGB}{100,112,135}
+\definecolor{faint}{RGB}{232,236,243}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=navy}
+\setbeamercolor{frametitle}{fg=white,bg=navy}
+\setbeamercolor{title}{fg=white}
+\setbeamercolor{subtitle}{fg=accentlight}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{block title}{fg=white,bg=accent}
+\setbeamercolor{block body}{bg=faint}
+\setbeamercolor{alerted text}{fg=red}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{itemize items}{\textcolor{accent}{\scriptsize$\blacksquare$}}
+\setbeamertemplate{itemize subitem}{\textcolor{dim}{--}}
+\setbeamertemplate{enumerate item}{\textcolor{accent}{\bfseries\insertenumlabel.}}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.4em,dp=0.9em,leftskip=1.2em]{frametitle}
+    \usebeamerfont{frametitle}\insertframetitle
+    \hfill{\footnotesize\color{accentlight}\insertsectionhead}\hspace*{1.2em}
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \hbox{\begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1ex,leftskip=1.2em,rightskip=1.2em]{}
+    {\tiny\color{dim}Packet Router: Cyber Defense \hfill RLOC 2026/2027 \hfill \insertframenumber/\inserttotalframenumber}
+  \end{beamercolorbox}}}
+\setlength{\leftmargini}{1.2em}
+
+\newcommand{\green}[1]{\textcolor{green}{\textbf{#1}}}
+\newcommand{\red}[1]{\textcolor{red}{\textbf{#1}}}
+\newcommand{\code}[1]{{\ttfamily\small #1}}
+% Numbers that only exist once the final run has been evaluated.
+\newcommand{\pending}[1]{\textcolor{heat}{\textbf{[#1]}}}
+
+\graphicspath{{../figures/}{./}}
+% \figureorpending{file without .png}{width}{what produces it}
+\newcommand{\figureorpending}[3]{%
+  \IfFileExists{../figures/#1.png}{\includegraphics[width=#2]{#1}}{%
+    \fcolorbox{heat}{faint}{\parbox[c][0.42\textheight][c]{#2}{\centering\small\color{dim}
+      \texttt{figures/\detokenize{#1}.png}\\[0.3em] not generated yet: run \texttt{#3}}}}}
+% \tableorpending{file in tables/}
+\newcommand{\tableorpending}[1]{%
+  \IfFileExists{tables/#1.tex}{\input{tables/#1.tex}}{%
+    \fcolorbox{heat}{faint}{\parbox[c][0.3\textheight][c]{0.8\textwidth}{\centering\small\color{dim}
+      \texttt{report/tables/#1.tex} not generated yet:\\ run \texttt{test.py}, then \texttt{evaluate.ipynb}}}}}
+
+\title{Packet Router: Cyber Defense}
+\subtitle{A network-defense game as an environment for deep reinforcement learning}
+\author{\emph{Member 1} \and \emph{Member 2} \and \emph{Member 3} \and \emph{Member 4} \and \emph{Member 5}}
+\institute{Reinforcement Learning and Optimal Control, 3CS AI \& DS}
+\date{2026/2027}
+
+\begin{document}
+
+% ================================================================ title
+{
+\setbeamercolor{background canvas}{bg=navy}
+\setbeamercolor{normal text}{fg=white}
+\begin{frame}[plain]
+  \begin{minipage}[c]{0.5\textwidth}
+  {\usebeamerfont{title}\Huge\bfseries\color{white}Packet Router\\[0.1em]\color{accentlight}Cyber Defense}\\[0.8em]
+  {\large\color{white}A network-defense game as an environment for deep reinforcement learning}\\[1.4em]
+  {\small\color{white!80!navy}\emph{Member 1} \,·\, \emph{Member 2} \,·\, \emph{Member 3}\\[0.1em]\emph{Member 4} \,·\, \emph{Member 5}}\\[0.8em]
+  {\footnotesize\color{white!60!navy}Reinforcement Learning and Optimal Control\\3CS AI \& DS \,·\, 2026/2027}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.47\textwidth}
+    \includegraphics[width=\linewidth]{game.png}
+  \end{minipage}
+\end{frame}
+}
+
+\begin{frame}{Outline}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \begin{enumerate}
+      \item The game
+      \item The RL problem (MDP)
+      \item Algorithm, network, hyperparameters
+      \item The rule-based baseline
+    \end{enumerate}
+    \column{0.48\textwidth}
+    \begin{enumerate}\setcounter{enumi}{4}
+      \item Code: environment, structure, how to run
+      \item Results: convergence, comparison, ablations
+      \item Discussion and conclusion
+      \item References
+    \end{enumerate}
+  \end{columns}
+  \vspace{1.5em}
+  \begin{block}{Deliverables}
+    \code{play.py} (interactive mode) \,·\, headless engine \,·\, \code{train.py} \,·\, \code{test.py} \,·\, \code{observe.py} \,·\, \code{evaluate.ipynb} \,·\, uv project (\code{uv sync})
+  \end{block}
+\end{frame}
+
+% ================================================================ game
+\section{The game}
+
+\begin{frame}{The game in one slide}
+  \begin{columns}[T]
+    \column{0.56\textwidth}
+    \includegraphics[width=\linewidth]{game.png}\\[-0.2em]
+    {\tiny\color{dim}Wave 7, rule-based agent (\code{observe.py -{}-agent rule -{}-seed 3}).}
+    \column{0.42\textwidth}
+    \small
+    Data packets flow from 3 \textbf{entries} through 2 layers of \textbf{routers} to 3 \textbf{servers} and a \textbf{quarantine} (Q).
+    \begin{itemize}
+      \item \green{Green} packets (valid): deliver to any working server, +1
+      \item \red{Red} packets (malicious): quarantine or purge them, +1; one that reaches a server: $-5$ and $-1$ integrity
+    \end{itemize}
+    The player \textbf{points router gates} at an output and fires \textbf{firewall purges}.\\[0.4em]
+    10 waves of rising traffic (5\,min); DDoS bursts from wave 4. \textbf{Win}: survive wave 10 with integrity left (10 points at the start).
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Rules and original contributions}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Our three twists}
+    \begin{itemize}\small
+      \item \textbf{Server overheat.} A server whose buffer reaches 10 crashes for 5\,s: $-5$, $-1$ integrity, buffer lost. S1 is fastest (5 ticks/packet) but alone cannot keep up: always using it is a trap.
+      \item \textbf{Thermal firewall.} A purge destroys red packets in a router and on its input links, but heats it (+60) and its neighbours (+50). A hot router cannot purge: heat is the purge's resource.
+      \item \textbf{Q only behind R4 and R6.} Layer-1 gates decide which red packets can reach Q at all; Q destroys one packet every 6 ticks.
+    \end{itemize}
+    \column{0.47\textwidth}
+    \textbf{Fairness rules}
+    \begin{itemize}\small
+      \item Same seed $\Rightarrow$ same traffic, whatever the player does
+      \item \textbf{Final flush}: the game is won only once no red packet is left, so jamming the network is no defence
+      \item Red packets at a full entry wait (max 4), then leak
+    \end{itemize}
+    \vspace{0.3em}
+    \textbf{Inspiration} (ideas only; code, art and levels are ours)
+    \begin{itemize}\small
+      \item \emph{Pipe Mania} (1989): routing a flow under time pressure
+      \item Tower defense: waves of attackers vs a fixed layout
+      \item Q-routing, Boyan \& Littman (1994)
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Two modes and a difficulty curve}
+  \begin{columns}[T]
+    \column{0.44\textwidth}
+    \textbf{Interactive mode} (\code{play.py}, pygame)
+    \begin{itemize}\small
+      \item Menus, help, one new rule per wave, sound, speed control
+      \item Mouse and keyboard (AZERTY-safe); colour-blind safe shapes
+      \item \code{-{}-baseline}: human games under the agents' conditions
+    \end{itemize}
+    \textbf{Headless mode} (\code{game/}, no pygame)
+    \begin{itemize}\small
+      \item Deterministic tick engine, $\approx$35\,ms per full game
+      \item Wrapped as a Gymnasium environment for training and testing
+    \end{itemize}
+    \column{0.53\textwidth}
+    \centering\small
+    \begin{tabular}{@{}lrrc@{}}
+      \toprule
+      Wave & Packets/s & Red share & DDoS bursts \\
+      \midrule
+      1 & 0.95 & 0\% & -- \\
+      2 & 1.08 & 1\% & -- \\
+      3 & 1.35 & 2\% & -- \\
+      4 & 1.71 & 4\% & 1 \\
+      5 & 2.16 & 6\% & 1 \\
+      6 & 2.68 & 9\% & 2 \\
+      7 & 3.27 & 11\% & 2 \\
+      8 & 3.93 & 15\% & 2 \\
+      9 & 4.63 & 18\% & 3 \\
+      10 & 5.40 & 22\% & 3 \\
+      \bottomrule
+    \end{tabular}\\[0.3em]
+    {\scriptsize\color{dim}Burst: 8 red packets in a row from one entry, announced 3\,s ahead. Each wave ends with a 3\,s breather.}
+  \end{columns}
+\end{frame}
+
+% ================================================================ MDP
+\section{RL formulation}
+
+\begin{frame}{The MDP}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    \centering
+    \resizebox{\linewidth}{!}{%
+    \begin{tikzpicture}[node distance=1.2cm, >=Stealth,
+        box/.style={draw=accent,fill=faint,rounded corners=3pt,minimum width=2.6cm,minimum height=0.9cm,align=center,font=\small}]
+      \node[box] (agent) {Agent\\{\scriptsize MaskablePPO}};
+      \node[box, below=1.5cm of agent] (env) {Environment\\{\scriptsize \code{RouterEnv}, 2 game ticks}};
+      \draw[->,thick,accent] (agent.east) -- ++(0.9,0) |- node[pos=0.25,right,font=\scriptsize,align=left]{action $a_t\in\{0..20\}$\\(masked)} (env.east);
+      \draw[->,thick,dim] (env.west) -- ++(-0.9,0) |- node[pos=0.25,left,font=\scriptsize,align=right]{state $s_{t+1}$\\reward $r_{t+1}$} (agent.west);
+    \end{tikzpicture}}
+    \column{0.48\textwidth}
+    \small
+    \begin{itemize}
+      \item \textbf{Decision step:} every 2 ticks (0.2\,s of game time), the same budget as a human: at most 5 actions/s
+      \item \textbf{Episode:} one full game, up to $3000+150$ ticks $\Rightarrow$ $\le$ 1575 decisions
+      \item \textbf{Termination:} integrity reaches 0 (loss) or wave 10 survived and network flushed (win)
+      \item \textbf{Discount:} $\gamma = 0.995$ (horizon $\approx 1/(1-\gamma) = 200$ decisions $= 40$\,s)
+      \item \textbf{Stochasticity:} traffic drawn from a seeded generator; training seeds $\ge$ 10000, validation 500--599, test 0--499
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{State: a dictionary observation (all values in $[0,1]$)}
+  \small
+  \begin{tabularx}{\textwidth}{@{}l l Y@{}}
+    \toprule
+    Key & Shape & Content \\
+    \midrule
+    \code{links} & $2\times17\times4$ & for each of the 17 links and each of its 4 cells: a green packet / a red packet is there \\
+    \code{routers} & $6\times8$ & gate position (one-hot, 3 slots; R1--R3 and R5 use 2), heat, hot flag, time until it can purge, green / red packet held \\
+    \code{servers} & $4\times5$ & S1, S2, S3, Q: buffer fill, crash time left, service time, red share of the buffer, is-quarantine flag \\
+    \code{global} & $13$ & integrity, wave, progress in the wave, red share of the next wave, DDoS warning, DDoS active, breather, final flush, red packets left, red waiting at each entry (3), time to the next wave \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{0.6em}
+  \begin{itemize}
+    \item Everything a human sees on screen, and nothing more (the 3\,s DDoS warning, the next-wave preview)
+    \item Kept \textbf{structured}, not flattened, so the network can share weights across links, routers and servers
+    \item Markov in practice: packets move deterministically; the only hidden part is the future traffic, which is random
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Action space: \code{Discrete(21)} with an action mask}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \footnotesize
+    \begin{tabularx}{\linewidth}{@{}r Y r@{}}
+      \toprule
+      Index & Action & Count \\
+      \midrule
+      0 & no-op & 1 \\
+      1--6 & layer-1 gate: R1$\to$R4/R5, R2$\to$R5/R6, R3$\to$R6/R4 & 6 \\
+      7--14 & layer-2 gate: R4$\to$S1/S2/Q, R5$\to$S2/S3, R6$\to$S3/S1/Q & 8 \\
+      15--20 & purge R1 \dots R6 & 6 \\
+      \bottomrule
+    \end{tabularx}
+    \column{0.47\textwidth}
+    \small
+    \begin{itemize}
+      \item A gate is pointed \textbf{straight at an output}: one action per change (with toggling, a scripted player at this budget lost 2 waves)
+      \item \textbf{Mask:} purging at a hot router, or selecting the output a gate already uses, does nothing, so it is masked out
+      \item The same 21-action table drives human play (\code{game/actions.py}), so humans and agents play the same game
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Reward function}
+  \begin{columns}[T]
+    \column{0.44\textwidth}
+    \textbf{Game score} (shown on screen)\\[0.3em]
+    \footnotesize
+    \begin{tabular}{@{}lr@{}}
+      \toprule
+      Event & Points \\
+      \midrule
+      Valid packet delivered & $+1$ \\
+      Red packet quarantined or purged & $+1$ \\
+      Red packet leaked (also $-1$ integrity) & $-5$ \\
+      Valid packet lost (to Q, full entry, crash) & $-1$ \\
+      Server crash (also $-1$ integrity) & $-5$ \\
+      \bottomrule
+    \end{tabular}
+    \column{0.54\textwidth}
+    \textbf{Reward per decision}
+    {\small\[
+      r_t = \frac{\Delta\,\text{score}_t}{5} \;-\; \lambda\,\Delta\,\text{integrity lost}_t
+      \;+\; \begin{cases} +10 & \text{win}\\ -10 & \text{loss}\\ 0 & \text{otherwise}\end{cases}
+    \]}
+    \small
+    \begin{itemize}
+      \item Dense: every packet outcome is rewarded when it happens; the $\pm10$ comes on the last step only
+      \item Scaled by 5 so typical returns stay in the tens
+      \item $\lambda$ (\code{-{}-integrity-penalty}) is optional reward shaping; we compared $\lambda=0$ and $\lambda=2$ and kept $\lambda=0$ (slide \ref{slide:smoke})
+      \item The raw score is logged separately and used for the comparison
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ algorithm
+\section{Algorithm}
+
+\begin{frame}{Algorithm: Maskable PPO}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{PPO} (Schulman et al., 2017), actor-critic, on-policy, clipped objective:
+    \[
+      L^{\text{CLIP}} = \mathbb{E}_t\!\left[\min\!\big(\rho_t \hat A_t,\ \text{clip}(\rho_t,1\!-\!\epsilon,1\!+\!\epsilon)\hat A_t\big)\right]
+    \]
+    $\rho_t = \pi_\theta(a_t|s_t)/\pi_{\theta_\text{old}}(a_t|s_t)$, advantages $\hat A_t$ from GAE($\lambda$).\\[0.4em]
+    \textbf{Maskable} (sb3-contrib): logits of invalid actions set to $-\infty$ before the softmax, so they are never sampled and get no gradient (Huang \& Ontañón, 2022).
+    \column{0.47\textwidth}
+    \textbf{Why this choice}
+    \begin{itemize}\small
+      \item Discrete actions with many invalid ones at any time (hot routers): masking avoids wasting exploration on no-effect actions
+      \item Long, noisy episodes (1575 steps): PPO's clipped updates are stable, GAE trades bias and variance
+      \item Cheap simulator: on-policy sample cost is not a problem, 8 games run in parallel processes
+      \item Stochastic policy explores naturally; the entropy bonus keeps it from collapsing early
+      \item SB3's DQN has no action masking: invalid actions would have to be learned as useless
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Custom network: weight sharing across network elements}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[>=Stealth, font=\scriptsize,
+      inp/.style={draw=dim,fill=white,rounded corners=2pt,minimum height=0.6cm,minimum width=1.9cm,align=center},
+      enc/.style={draw=accent,fill=faint,rounded corners=2pt,minimum height=0.6cm,minimum width=3.4cm,align=center},
+      lin/.style={draw=accent,fill=accent!15,rounded corners=2pt,minimum height=0.6cm,minimum width=1.9cm,align=center},
+      head/.style={draw=violet,fill=violet!12,rounded corners=2pt,minimum height=0.6cm,minimum width=2.4cm,align=center}]
+    \node[inp] (l) at (0,1.65) {links\\$2\times17\times4$};
+    \node[inp] (r) at (0,0.55) {routers\\$6\times8$};
+    \node[inp] (s) at (0,-0.55) {servers\\$4\times5$};
+    \node[inp] (g) at (0,-1.65) {global\\$13$};
+    \node[enc] (le) at (3.5,1.65) {shared Conv1d over the 4 cells\\+ link id $\to$ 32, $\times 17$};
+    \node[enc] (re) at (3.5,0.55) {shared MLP 8 + id $\to$ 32 $\to$ 32, $\times 6$};
+    \node[enc] (se) at (3.5,-0.55) {shared MLP 5 + id $\to$ 16 $\to$ 16, $\times 4$};
+    \node[enc] (ge) at (3.5,-1.65) {Linear 13 $\to$ 32};
+    \node[lin] (lo) at (6.75,1.65) {Linear\\544 $\to$ 256};
+    \node[lin,minimum height=3.9cm,minimum width=1.3cm] (cat) at (8.6,0) {concat\\544};
+    \node[lin,minimum height=1.2cm] (trunk) at (10.5,0) {Linear\\544 $\to$ 256\\ReLU};
+    \node[head] (pi) at (13.1,0.75) {policy: 128 $\to$ 21 logits\\+ action mask};
+    \node[head] (vf) at (13.1,-0.75) {value: 128 $\to$ 1};
+    \foreach \a/\b in {l/le, r/re, s/se, g/ge, le/lo} \draw[->] (\a) -- (\b);
+    \draw[->] (lo.east) -- (lo.east -| cat.west);
+    \foreach \a in {re, se, ge} \draw[->] (\a.east) -- (\a.east -| cat.west);
+    \draw[->] (cat) -- (trunk);
+    \draw[->] (trunk.east) -- (pi.west);
+    \draw[->] (trunk.east) -- (vf.west);
+  \end{tikzpicture}}
+  \vspace{0.2em}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \footnotesize
+    \begin{itemize}
+      \item Every link follows the same rules, so does every router and server: \textbf{one encoder per element type}, applied to all copies (as in set / graph networks)
+      \item A learned \textbf{identity embedding} per copy tells them apart (R5 has no Q output, S1 is fastest)
+    \end{itemize}
+    \column{0.48\textwidth}
+    \footnotesize
+    \begin{itemize}
+      \item Conv1d over the cells: sees how close a packet is to the next router, whatever the link
+      \item 352k parameters (features 283k, heads 69k); features shared by actor and critic
+      \item \code{models/feature\_extractor.py}, plugged into SB3 via \code{policy\_kwargs}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Hyperparameters}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}l l Y@{}}
+    \toprule
+    Hyperparameter & Value & Why \\
+    \midrule
+    Total steps & $10^7$ decisions & $\approx$ 6\,400 games; the smoke runs were still improving at $2\cdot10^6$ \\
+    Parallel environments & 8 (subprocesses) & uses the 6-core CPU; decorrelates the samples of one update \\
+    Rollout length \code{n\_steps} & 1024 per env & 8192 transitions per update $\approx$ 5 full games \\
+    Minibatch, epochs & 512, 4 & 64 gradient steps per update; more epochs over-fit the rollout \\
+    Learning rate & $3\cdot10^{-4}$, linear decay to 0 & standard Adam rate; decay steadies the late policy \\
+    Discount $\gamma$ & 0.995 & consequences are delayed (a leak happens $\approx$14 ticks after the routing mistake, a DDoS is announced 30 ticks ahead) \\
+    GAE $\lambda$, clip $\epsilon$ & 0.95, 0.2 & values recommended by the PPO and GAE papers \\
+    Entropy coefficient & 0.01 & keeps exploring among 21 actions instead of settling on no-op \\
+    Win / loss bonus & $+10$ / $-10$ & makes survival matter beyond the score \\
+    Validation & 20 games every 50k steps & seeds 500--599, deterministic; best model kept \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ================================================================ rule-based
+\section{Rule-based agent}
+
+\begin{frame}{The rule-based baseline}
+  \begin{columns}[T]
+    \column{0.58\textwidth}
+    Same conditions as the RL agent: one action from the same 21 every 2 ticks, full game state. At each decision it takes the \textbf{first rule that fires}:
+    \begin{enumerate}\small
+      \item \textbf{Purge} a cool router if 3+ red packets are in its zone, or a red packet is about to pass a layer-2 router that cannot send it to Q (R5, or Q full)
+      \item \textbf{Layer-2 gate to Q} if one of the next 2 packets of R4 / R6 is red (losing a valid packet costs 1, a leak 5)
+      \item \textbf{Layer-2 gate to a server}: the one that would finish the next packet soonest (buffer $\times$ service time), only if clearly better ($\times1.5$)
+      \item \textbf{Layer-1 gate}: red packets towards R4 / R6, valid ones to the less loaded router
+      \item Otherwise \textbf{no-op}
+    \end{enumerate}
+    \column{0.38\textwidth}
+    \begin{block}{Calibration}
+      \small Game balanced so the rule agent wins $\approx$30\% of games: room to do better, and clear if RL does worse.
+    \end{block}
+    \vspace{0.3em}
+    \textbf{Deliberate blind spots}
+    \begin{itemize}\small
+      \item purges greedily, ignoring the heat it puts on neighbours
+      \item reacts to packets, does not prepare for announced bursts
+      \item ignores the breathers between waves
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ code
+\section{Code}
+
+\begin{frame}{Working environment}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{Machine}\\[0.3em]
+    \footnotesize
+    \begin{tabular}{@{}ll@{}}
+      \toprule
+      Laptop & Lenovo ThinkPad T14s Gen 3 (AMD) \\
+      CPU & Ryzen 5 PRO 6650U, 6 cores / 12 threads \\
+      RAM & 16\,GB \\
+      GPU & none used (training on CPU) \\
+      OS & Windows 11 Pro \\
+      Python & 3.12.16, managed by uv 0.13.9 \\
+      \bottomrule
+    \end{tabular}\\[0.6em]
+    Reproduce with \code{uv sync} (\code{pyproject.toml} + \code{uv.lock}).
+    \column{0.5\textwidth}
+    \textbf{Main packages}\\[0.3em]
+    \footnotesize
+    \begin{tabular}{@{}lll@{}}
+      \toprule
+      torch & 2.15.0 & neural network \\
+      stable-baselines3 & 2.9.2 & PPO, callbacks \\
+      sb3-contrib & 2.9.2 & MaskablePPO \\
+      gymnasium & 1.4.0 & environment API \\
+      pygame & 2.6.1 & interactive mode \\
+      numpy / pandas & 2.5.5 / 3.1.1 & data \\
+      scipy & 1.18.1 & statistical tests \\
+      matplotlib & 3.11.2 & plots \\
+      tensorboard & 2.21.0 & training logs \\
+      jupyter, pytest & 1.1.1, 9.2.0 & notebook, tests \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Project structure}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \scriptsize
+\begin{verbatim}
+play.py         human play (interactive mode)
+train.py        trains MaskablePPO (headless)
+test.py         evaluates RL / rule / random
+observe.py      watches one game of an agent
+evaluate.ipynb  plots and tables
+tools/ablations.py   value of each mechanic
+src/packet_router_rl/
+  game/      engine, no pygame (headless)
+  render/    pygame view, menus, sound
+  env/       Gymnasium environment
+  agents/    rule-based agent
+  models/    custom feature extractor
+  utils/     callbacks, evaluation
+tests/       pytest suite (131 tests)
+docs/GAME_PLAN.md    design decisions
+\end{verbatim}
+    \column{0.43\textwidth}
+    \small
+    \textbf{Where the outputs are}
+    \begin{itemize}
+      \item Final model: \code{models/best\_model.zip}
+      \item Training logs, TensorBoard included: \code{results/training/<run>/} (copied from \code{logs/})
+      \item Evaluation CSVs: \code{results/evaluation.csv}, \code{summary.csv}, \code{stats.csv}
+      \item Human games: \code{results/human\_scores.csv}
+      \item Ablations: \code{results/ablations.csv}
+      \item Figures: \code{figures/*.png}
+      \item Slides: \code{report/slides.pdf}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{How to run each file}
+  \small
+  \begin{tabularx}{\textwidth}{@{}l Y@{}}
+    \toprule
+    Command & What it does \\
+    \midrule
+    \code{uv sync} & install the exact environment \\
+    \code{uv run play.py [-{}-seed N] [-{}-baseline -{}-player NAME]} & play; baseline games are logged \\
+    \code{uv run train.py -{}-run final [-{}-timesteps 10000000]} & train; \code{-{}-resume <model.zip>} continues a run \\
+    \code{uv run tensorboard -{}-logdir results/training} & total reward per episode and its rolling mean \\
+    \code{uv run test.py [-{}-games 500]} & RL, rule-based and random agents on seeds 0--499 $\to$ CSVs \\
+    \code{uv run observe.py -{}-agent rl|rule|random -{}-seed N} & watch one game (Space pause, arrows speed) \\
+    \code{uv run jupyter notebook evaluate.ipynb} & every figure and table of the results \\
+    \code{uv run python tools/ablations.py} & ablation study $\to$ \code{results/ablations.csv} \\
+    \code{uv run pytest} & test suite \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ================================================================ results
+\section{Results}
+
+\begin{frame}{Choosing the reward: two 2M-step smoke runs}\label{slide:smoke}
+  \begin{columns}[T]
+    \column{0.62\textwidth}
+    \footnotesize
+    Best model of each run, 100 validation games (seeds 500--599):\\[0.4em]
+    \begin{tabular}{@{}lrrrrrr@{}}
+      \toprule
+      Model & Score & Wins & Waves & Deliv. & Purges & Hot \\
+      \midrule
+      Plain ($\lambda=0$) & \textbf{447} & 6\% & 8.56 & 79\% & 89 & 63\% \\
+      Penalty ($\lambda=2$) & 409 & 5\% & 8.37 & 78\% & 118 & 84\% \\
+      \rowcolor{faint} Rule-based & 708 & 29\% & 9.13 & 94\% & 19 & 9\% \\
+      \bottomrule
+    \end{tabular}
+    \column{0.35\textwidth}
+    \small
+    \begin{itemize}
+      \item Plain reward scores higher (Mann--Whitney $p<10^{-5}$), survives as long ($p=0.13$)
+      \item The penalty made the agent purge \emph{more}, not defend better
+      \item $\Rightarrow$ final run with $\lambda=0$, $10^7$ steps
+      \item Both still improving at $2\cdot10^6$ steps
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Training convergence}
+  \centering
+  \figureorpending{learning_curves}{0.98\textwidth}{evaluate.ipynb}\\[0.2em]
+  \small Total (undiscounted) reward of every training episode, rolling mean over 100 episodes, and the mean of 20 validation games every 50k steps. Also logged to TensorBoard (\code{episode/total\_reward}).\\
+  \pending{convergence comment: where the rolling mean levels off, final value}
+\end{frame}
+
+\begin{frame}{Score and waves during training}
+  \centering
+  \figureorpending{training_score}{0.95\textwidth}{evaluate.ipynb}\\[0.3em]
+  \small The game score and the waves completed rise with the reward (per-episode correlation reward / score 0.999 in the smoke runs): the agent optimises what the game rewards, not a loophole. Purges per game also double during training (56 $\to$ 112 in the plain smoke run).
+\end{frame}
+
+\begin{frame}{Evaluation: 500 identical games per agent}
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+    \centering
+    \tableorpending{summary}
+    \column{0.38\textwidth}
+    \small
+    \textbf{Why these metrics}
+    \begin{itemize}
+      \item \textbf{Score}: the game's own objective, identical for every agent (main metric)
+      \item \textbf{Win rate, waves}: survival; waves separate two losing agents
+      \item \textbf{Red blocked / leaked}: defence
+      \item \textbf{Delivered, crashes}: load balancing
+      \item \textbf{Purges, time hot}: firewall use
+      \item \textbf{Actions/s}: same 5/s budget
+    \end{itemize}
+    Random agent: the floor. Same seeds 0--499 for all, never seen in training.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Score and survival}
+  \begin{columns}[c]
+    \column{0.52\textwidth}
+    \centering
+    \figureorpending{score_boxplot}{\linewidth}{evaluate.ipynb}
+    \column{0.46\textwidth}
+    \small
+    \pending{RL vs rule-based: median score, win rate, waves}
+  \end{columns}
+  \vspace{0.3em}
+  \centering
+  \figureorpending{wins_and_waves}{0.82\textwidth}{evaluate.ipynb}
+\end{frame}
+
+\begin{frame}{Where the damage happens}
+  \centering
+  \figureorpending{integrity_by_wave}{0.95\textwidth}{evaluate.ipynb}\\[0.3em]
+  \small Integrity lost in each wave (leaks and crashes) and share of games still running. The first DDoS burst arrives in wave 4. \pending{which waves cost the RL agent most}
+\end{frame}
+
+\begin{frame}{How each agent plays}
+  \begin{columns}[c]
+    \column{0.6\textwidth}
+    \centering
+    \figureorpending{behaviour}{\linewidth}{evaluate.ipynb}
+    \column{0.38\textwidth}
+    \small
+    Smoke-run behaviour (2M steps), to compare with the final model:
+    \begin{itemize}
+      \item RL purges $\approx$5$\times$ more than the rule agent
+      \item its routers are hot $\approx$2/3 of the time, so purges are often unavailable when a burst arrives
+      \item it delivers fewer valid packets (79\% vs 94\%): load balancing is the part it learned least
+    \end{itemize}
+    \pending{final-model behaviour}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Is the difference significant?}
+  \begin{columns}[T]
+    \column{0.7\textwidth}
+    \centering
+    \tableorpending{stats}\\[0.3em]
+    {\scriptsize\color{dim}Two-sided Mann--Whitney U on per-game values; rank-biserial correlation $r$ as effect size ($+1$: A better in every pair of games).}
+    \column{0.28\textwidth}
+    \centering
+    \figureorpending{paired_scores}{0.95\linewidth}{evaluate.ipynb}\\
+    {\scriptsize\color{dim}Same seed, RL vs rule-based score.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ablations: every mechanic matters}
+  \begin{columns}[T]
+    \column{0.58\textwidth}
+    \small
+    Rule-based agent, one mechanic removed at a time, 100 games each (seeds 500--599):\\[0.3em]
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      Variant & Wins & Waves \\
+      \midrule
+      \rowcolor{faint} Full game & 29\% & 9.84 \\
+      Always the fastest server & 0\% & 8.79 \\
+      \quad\dots and a crash costs no integrity & 68\% & 9.99 \\
+      Purges cause no heat & 93\% & 10.00 \\
+      Neighbours not heated & 58\% & 9.98 \\
+      Never purge (Q only) & 0\% & 8.28 \\
+      Never use Q (purge only) & 0\% & 5.35 \\
+      Layer-1 gates never moved & 0\% & 6.99 \\
+      \bottomrule
+    \end{tabular}
+    \column{0.4\textwidth}
+    \small
+    \begin{itemize}
+      \item The overheat trap is real, and the integrity cost of a crash is what makes it one
+      \item Heat is what limits purging: without it the game is trivial (93\% wins)
+      \item Q and purge are both needed; neither is enough alone
+      \item Layer 1 is worth about 3 waves
+    \end{itemize}
+    Each twist creates a real decision, which is what makes the game a meaningful RL problem.
+  \end{columns}
+\end{frame}
+
+% ================================================================ discussion
+\section{Discussion}
+
+\begin{frame}{Discussion}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{What the RL agent learned}
+    \begin{itemize}\small
+      \item From random play (score $\approx$ 35, wave 4) to a policy that blocks most red packets and survives late waves, from reward alone
+      \item To use Q and purges together, and to balance servers
+      \item \pending{final numbers vs rule-based}
+    \end{itemize}
+    \textbf{Why it is hard}
+    \begin{itemize}\small
+      \item Long episodes (1575 decisions) and delayed, rare failures: 10 integrity against $\approx$400 red packets means blocking $\approx$98\% of them
+      \item Heat couples routers: a purge now can block the neighbour's purge 2\,s later
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Limits}
+    \begin{itemize}\small
+      \item Over-purging: the agent spends heat on small threats, the rule agent's 3-packet threshold is a strong prior
+      \item One training seed and one run per setting (compute budget: CPU only)
+      \item Shaping the reward ($\lambda=2$) did not fix it
+    \end{itemize}
+    \textbf{Next steps}
+    \begin{itemize}\small
+      \item Curriculum on late waves (\code{-{}-start-wave}) where integrity is lost
+      \item Heat-aware features, or a cost per purge in the reward
+      \item Several seeds per configuration; compare with DQN
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Conclusion}
+  \begin{itemize}
+    \item An original network-defense game with \textbf{interactive and headless modes}, three twists (server overheat, thermal firewall, Q only behind R4 / R6) that ablations show each create a real decision
+    \item A full MDP formulation: structured observation, 21 masked actions at a human-like rate, dense reward on the game score
+    \item \textbf{MaskablePPO with a custom weight-sharing network}, total reward per episode logged to TensorBoard and CSV
+    \item A calibrated \textbf{rule-based baseline}, compared with the RL agent on 500 identical games with several metrics and significance tests
+    \item \pending{one-sentence verdict on RL vs rule-based}
+  \end{itemize}
+  \vspace{1em}
+  \centering
+  {\small\color{dim}Code, models, logs and figures: the project repository (\code{uv sync} to reproduce).}
+\end{frame}
+
+% ================================================================ references
+\section{References}
+
+\begin{frame}{Resources and references}
+  \scriptsize
+  \begin{itemize}
+    \item \emph{Pipe Mania}, The Assembly Line, 1989: flow routing under time pressure (game-design inspiration).
+    \item The tower-defense genre: waves of attackers of rising difficulty against a fixed layout (game-design inspiration).
+    \item J. Boyan, M. Littman. Packet routing in dynamically changing networks: a reinforcement learning approach. \emph{NeurIPS}, 1994.
+    \item J. Schulman, F. Wolski, P. Dhariwal, A. Radford, O. Klimov. Proximal Policy Optimization Algorithms. \emph{arXiv:1707.06347}, 2017.
+    \item J. Schulman, P. Moritz, S. Levine, M. Jordan, P. Abbeel. High-dimensional continuous control using generalized advantage estimation. \emph{ICLR}, 2016.
+    \item S. Huang, S. Ontañón. A closer look at invalid action masking in policy gradient algorithms. \emph{FLAIRS}, 2022.
+    \item A. Y. Ng, D. Harada, S. Russell. Policy invariance under reward transformations: theory and application to reward shaping. \emph{ICML}, 1999.
+    \item A. Raffin, A. Hill, A. Gleave, A. Kanervisto, M. Ernestus, N. Dormann. Stable-Baselines3: reliable reinforcement learning implementations. \emph{JMLR} 22(268), 2021. sb3-contrib: MaskablePPO.
+    \item M. Towers et al. Gymnasium: a standard interface for reinforcement learning environments. \emph{arXiv:2407.17032}, 2024.
+    \item H. B. Mann, D. R. Whitney. On a test of whether one of two random variables is stochastically larger than the other. \emph{Annals of Mathematical Statistics}, 1947.
+    \item Course material: N. Farhi, M. Bouali, \emph{Reinforcement Learning and Optimal Control}, 2026/2027 (MDPs, TD, policy-based methods).
+    \item Tools: pygame, PyTorch, TensorBoard, uv.
+  \end{itemize}
+\end{frame}
+
+\end{document}

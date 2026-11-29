@@ -23,3 +23,13 @@ models/*/
 .idea/
 .DS_Store
 Thumbs.db
+
+# LaTeX build files (report/)
+report/*.aux
+report/*.log
+report/*.nav
+report/*.out
+report/*.snm
+report/*.toc
+report/*.vrb
+report/*.synctex.gz
