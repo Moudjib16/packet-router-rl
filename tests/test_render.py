@@ -155,3 +155,23 @@ def test_effects_record_pip_loss_and_expire_without_touching_the_game():
     renderer.draw(canvas, 0.0, 0.2)
     renderer.draw(canvas, 0.0, 5.0)
     assert not renderer._particles and not renderer._pip_losses and not renderer._pulses
+
+
+def test_output_links_can_be_picked_near_their_router():
+    renderer = Renderer(Game(seed=0))
+    layout = renderer.layout
+    for r, name in enumerate(topo.ROUTERS):
+        for o, link_id in enumerate(topo.ROUTER_OUTPUT_LINKS[name]):
+            a, b = layout.link_ends[link_id]
+            near = (a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2)
+            assert renderer.output_at(near) == (r, o), (name, o)
+    assert renderer.output_at(layout.node["R4"]) is None  # the router itself wins
+    assert renderer.output_at((40, 650)) is None
+
+
+def test_hovering_a_link_draws_its_preview():
+    game = Game(seed=0)
+    renderer = Renderer(game)
+    canvas = pygame.Surface((WIDTH, HEIGHT))
+    renderer.draw(canvas, 0.0, 1.0, hover_output=(3, 2))
+    renderer.draw(canvas, 0.0, 1.1, hover_output=(3, 0))  # the current output

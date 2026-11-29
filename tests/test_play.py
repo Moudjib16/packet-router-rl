@@ -137,6 +137,10 @@ def test_mouse_and_keys_control_routers(session):
     session.on_click(click(session, "R4", 3))  # still recharging: denied, with feedback
     assert any(fx.kind == "deny" for fx in session.renderer._effects)
 
+    a, b = session.renderer.layout.link_ends[r4.outputs[2]]  # R4 -> Q
+    session.on_click(click_at(session, (a[0] + (b[0] - a[0]) * 0.2, a[1] + (b[1] - a[1]) * 0.2)))
+    assert r4.target == "Q"  # one click on the link, whatever the gate's position
+
     r2 = session.game.routers[1]
     session.on_key(key(pygame.K_AMPERSAND, scancode=pygame.KSCAN_2))  # AZERTY "2" key
     assert r2.target == "R6"

@@ -1,7 +1,7 @@
 # Packet Router: Cyber Defense
 
 RLOC 2026/2027 project. A grid-based network-defense arcade game: green, yellow and red data packets flow from entry nodes through routers to servers.
-The player toggles router gates to balance the load across servers, and fires firewall purges to destroy malicious packets.
+The player points router gates to balance the load across servers, and fires firewall purges to destroy malicious packets.
 
 | Packet | Shape | Goal |
 |---|---|---|
@@ -46,7 +46,8 @@ The game opens on a title screen (Play, How to play, Settings, Quit) with a live
 
 | Input (in game) | Action |
 |---|---|
-| Left-click a router, or keys 1–6 | Toggle its gate (next output) |
+| Left-click an output link | Point its router's gate there (one click, whatever the gate's position) |
+| Left-click a router, or keys 1–6 | Gate to the router's next output |
 | Right-click a router, or Shift + 1–6 | Purge |
 | Space or P | Quick pause (you can still act while paused) |
 | Esc | Pause menu: resume, restart, new game, help, main menu |
@@ -70,7 +71,8 @@ src/packet_router_rl/
     config.py                   every tunable number of the game
     topology.py                 the fixed network: 3 entries, 6 routers, 3 servers + quarantine, 18 links
     spawner.py                  seeded wave traffic and DDoS bursts
-    engine.py                   Game: reset / toggle / purge / step
+    engine.py                   Game: reset / select / toggle / purge / step
+    actions.py                  the 22 discrete actions shared by human play and the agent, and their mask
     entities.py, events.py      packets, links, routers, servers; scored events
     headless.py                 play many games without a window
   render/                       pygame view (layout, theme, shapes, renderer, menus, sound, window)

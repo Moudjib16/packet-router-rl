@@ -30,6 +30,13 @@ def _unit(a: Point, b: Point) -> Point:
     return dx / d, dy / d
 
 
+def _segment_distance(p: Point, a: Point, b: Point) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dy * dy or 1.0
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+
+
 @dataclass
 class Layout:
     node: dict[str, Point] = field(default_factory=dict)  # centre of every node
@@ -92,6 +99,19 @@ class Layout:
                 ]
             )
         return lay
+
+    def output_at(self, pos: Point, slack: float = 9) -> tuple[str, int] | None:
+        """The router output link under ``pos``, as (router name, output index).
+
+        Where links cross, the closest one wins.
+        """
+        best, best_d = None, slack
+        for name in topo.ROUTERS:
+            for o, link_id in enumerate(topo.ROUTER_OUTPUT_LINKS[name]):
+                d = _segment_distance(pos, *self.link_ends[link_id])
+                if d <= best_d:
+                    best, best_d = (name, o), d
+        return best
 
     def router_at(self, pos: Point, slack: float = 10) -> str | None:
         """Name of the router under ``pos`` (with a little slack), if any."""

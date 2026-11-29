@@ -60,7 +60,7 @@ Everything in the project brief is implemented as written. These are the points 
 
 ### Tick order
 
-Actions (toggle / purge) are applied first, then the tick is resolved **downstream first**, so a free cell can be filled in the same tick (a moving queue advances as a whole):
+Actions (gate select or toggle / purge) are applied first, then the tick is resolved **downstream first**, so a free cell can be filled in the same tick (a moving queue advances as a whole):
 
 1. Servers and Q process their buffers; crashed servers recover when their timer ends.
 2. Packets at the end of server links arrive at S1/S2/S3/Q; server links advance.
@@ -92,7 +92,8 @@ Each task ends with passing tests and one commit.
 
 | Input | Action |
 |---|---|
-| Left-click a router / keys 1–6 | Toggle its gate |
+| Left-click an output link | Point its router's gate there |
+| Left-click a router / keys 1–6 | Gate to the next output |
 | Right-click a router / Shift + 1–6 | Purge |
 | Space or P | Pause |
 | ↑ / ↓ | Game speed ×0.25 … ×4 |
@@ -157,6 +158,17 @@ Effect on simple policies (40 seeds each, before → now). *router* sends red to
 
 Doing nothing still loses early, and good play now goes further before the late waves overwhelm it. Win rates still need the planned balance pass against the rule-based agent (target: 20–40% wins).
 
+### Gate control: direct selection
+
+At first a gate could only be toggled to its next output, so sending a red packet from a layer-2 router to Q took up to 2 actions, and pointing the gate back at a server 1-2 more. A scripted player needed 2.4 actions per second in wave 1 and 7.9 by wave 8, and with the agent's budget (one action every 2 ticks) it only reached wave 5.3. Gates are now pointed **straight at an output** (one action per change); toggling stays available on the keyboard. Same decision logic, 30 seeds:
+
+| Gate control | Actions/s, wave 1 → 8 | Mean wave, unlimited | 1 action per tick | 1 action per 2 ticks |
+|---|---|---|---|---|
+| Toggle (before) | 2.4 → 7.9 | 9.4 | 7.1 | 5.3 |
+| Direct selection (now) | 1.6 → 5.3 | 9.4 | 9.0 | 7.0 |
+
+The action space grows from 13 to 22 (`game/actions.py`): no-op, 15 gate selections (3 layer-1 routers x 2 outputs, 3 layer-2 routers x 3 outputs) and 6 purges. Selecting the output a gate already points at is masked out like a recharging purge.
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.
@@ -164,6 +176,6 @@ Doing nothing still loses early, and good play now goes further before the late 
 
 ## 5. Later phases (not part of this one)
 
-1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(13)` action = no-op + 6 toggles + 6 purges, action masks, reward).
+1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(22)` action from `game/actions.py` = no-op + 15 gate selections + 6 purges, with `valid_actions()` as the action mask, reward).
 2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
 3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.

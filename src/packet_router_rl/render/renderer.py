@@ -245,6 +245,13 @@ class Renderer:
         name = self.layout.router_at(pos)
         return topo.ROUTERS.index(name) if name else None
 
+    def output_at(self, pos: Point) -> tuple[int, int] | None:
+        """(router index, output index) of the output link under ``pos``, if any."""
+        if self.layout.router_at(pos):
+            return None  # routers take priority over the links leaving them
+        hit = self.layout.output_at(pos)
+        return (topo.ROUTERS.index(hit[0]), hit[1]) if hit else None
+
     def _positions(self) -> dict[int, Point]:
         pos: dict[int, Point] = {}
         for link_id, link in enumerate(self.game.links):
@@ -353,14 +360,17 @@ class Renderer:
         paused: bool = False,
         speed: float = 1.0,
         hover: int | None = None,
+        hover_output: tuple[int, int] | None = None,
         show_help: bool = False,
     ) -> None:
         self._update_shake(now)
-        # Hovering a router previews what a click would do.
+        # Hovering a router or an output link previews what a click would do.
         preview = None
         if hover is not None and not show_help and not self.game.done:
             preview = self.game.routers[hover]
-        self.draw_world(surface, alpha, now, preview)
+        if show_help or self.game.done:
+            hover_output = None
+        self.draw_world(surface, alpha, now, preview, hover_output)
         self._draw_popups(surface, now)
         self._draw_hud(surface, now, paused, speed)
         self._draw_footer(surface)
@@ -371,13 +381,27 @@ class Renderer:
             self._draw_help(surface)
         elif hover is not None:
             self._draw_tooltip(surface, self.game.routers[hover])
+        elif hover_output is not None:
+            self._draw_select_tag(surface, *hover_output)
 
-    def draw_world(self, surface: pygame.Surface, alpha: float, now: float, preview: Router | None = None) -> None:
+    def draw_world(
+        self,
+        surface: pygame.Surface,
+        alpha: float,
+        now: float,
+        preview: Router | None = None,
+        hover_output: tuple[int, int] | None = None,
+    ) -> None:
         """The network alone (no HUD, footer or overlays); the menu draws it as a backdrop."""
         hover = preview.index if preview is not None else None
         surface.blit(self._grid, (0, 0))
         if preview is not None:
             self._draw_action_halos(surface, preview)
+        if hover_output is not None:
+            router, output = hover_output
+            a, b = self.layout.link_ends[self.game.routers[router].outputs[output]]
+            self._thick_line(surface, a, b, 14, lerp_color(BG, ACCENT, 0.45))
+            hover = router
         self._draw_links(surface, now)
         self._draw_entries(surface, now)
         for router in self.game.routers:
@@ -937,9 +961,24 @@ class Renderer:
         late = self.fonts.text("Late", 13, TEXT_DIM)
         surface.blit(late, late.get_rect(midleft=(x + 20, y)))
 
-        hints = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     M: mute     H: help"
+        hints = "Click a link: route there     Click a router / 1-6: next output     Right-click / Shift+1-6: purge     Space: pause     H: help"
         text = self.fonts.text(hints, 12, TEXT_FAINT)
         surface.blit(text, text.get_rect(midright=(WIDTH - 24, y)))
+
+    def _draw_select_tag(self, surface, router_index: int, output: int) -> None:
+        """Label next to a hovered output link: where a click would point the gate."""
+        router = self.game.routers[router_index]
+        a, b = self.layout.link_ends[router.outputs[output]]
+        target = router.targets[output]
+        current = router.gate == output
+        text = f"{router.name}  →  {target}" + ("   (current)" if current else "   click to route here")
+        label = self.fonts.text(text, 13, TEXT_DIM if current else TEXT, bold=True)
+        mid = (a[0] + (b[0] - a[0]) * 0.35, a[1] + (b[1] - a[1]) * 0.35)
+        box = label.get_rect(midbottom=(mid[0], mid[1] - 16)).inflate(20, 10)
+        box.clamp_ip(pygame.Rect(8, HUD_HEIGHT + 4, WIDTH - 16, FOOTER_TOP - HUD_HEIGHT - 8))
+        shapes.rounded_rect(surface, box, PANEL, 8)
+        shapes.rounded_rect(surface, box, lerp_color(PANEL, ACCENT, 0.6), 8, width=1)
+        surface.blit(label, label.get_rect(center=box.center))
 
     def _draw_tooltip(self, surface, router: Router) -> None:
         game = self.game
@@ -954,7 +993,7 @@ class Renderer:
             purge = f"Right-click: purge (recharging {left * game.config.tick_seconds:0.1f}s)"
         lines = [
             (f"{router.name}  →  {router.target}", TEXT, True),
-            (f"Left-click: point at {nxt}", TEXT_DIM, False),
+            (f"Left-click: next output ({nxt}), or click any link", TEXT_DIM, False),
             (purge, FIREWALL if left == 0 else TEXT_DIM, False),
         ]
         if router.heat:
@@ -1059,7 +1098,7 @@ class Renderer:
 
         y += 10
         rules = [
-            ("Gates", "Each router sends every packet the way its gate points. Click it to point at the next output."),
+            ("Gates", "Each router sends every packet the way its gate points. Click a link to route along it."),
             ("Overheat", f"A server whose buffer reaches {cfg.server_buffer}/{cfg.server_buffer} crashes for {cfg.crash_ticks * cfg.tick_seconds:g} s and loses everything. Spread the load."),
             ("Purge", "Right-click a router: destroys red packets inside it and on the links into it. Hover to preview."),
             ("Heat", f"A purge heats the neighbouring routers: while hot they run at half speed. Recharge: {cfg.purge_cooldown * cfg.tick_seconds:g} s."),
@@ -1073,7 +1112,7 @@ class Renderer:
             y += 28
 
         y += 14
-        controls = "Left-click / 1-6: toggle gate     Right-click / Shift+1-6: purge     Space: pause     Up/Down: speed     M: mute"
+        controls = "Click a link: route there     Click a router / 1-6: next output     Right-click / Shift+1-6: purge     Space: pause     M: mute"
         surface.blit(self.fonts.text(controls, 13, TEXT_DIM), (box.left + 40, y))
         start = self.fonts.text(self.help_prompt, 16, OK, bold=True)
         surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))

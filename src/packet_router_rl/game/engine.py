@@ -42,13 +42,15 @@ class Outcome(Enum):
 
 
 class ActionKind(IntEnum):
-    TOGGLE = 0
+    TOGGLE = 0  # gate to the next output (cycles)
     PURGE = 1
+    SELECT = 2  # gate straight to one output
 
 
 class Action(NamedTuple):
     kind: ActionKind
     router: int  # 0..5 for R1..R6
+    output: int = -1  # SELECT only: index into the router's gate outputs
 
     @classmethod
     def toggle(cls, router: int) -> Action:
@@ -57,6 +59,10 @@ class Action(NamedTuple):
     @classmethod
     def purge(cls, router: int) -> Action:
         return cls(ActionKind.PURGE, router)
+
+    @classmethod
+    def select(cls, router: int, output: int) -> Action:
+        return cls(ActionKind.SELECT, router, output)
 
 
 class Game:
@@ -167,6 +173,8 @@ class Game:
         """Apply one action before the next tick. Returns False if it had no effect."""
         if action.kind is ActionKind.TOGGLE:
             return self.toggle(action.router)
+        if action.kind is ActionKind.SELECT:
+            return self.select(action.router, action.output)
         return self.purge(action.router)
 
     def toggle(self, router: int) -> bool:
@@ -175,6 +183,18 @@ class Game:
             return False
         r = self.routers[router]
         r.gate = (r.gate + 1) % len(r.outputs)
+        self._emit(EventKind.TOGGLE, r.name)
+        return True
+
+    def select(self, router: int, output: int) -> bool:
+        """Point ``router``'s gate straight at output ``output`` (one action, whatever the
+        current position). Returns False if the gate already points there."""
+        r = self.routers[router]
+        if not 0 <= output < len(r.outputs):
+            raise ValueError(f"{r.name} has no output {output}")
+        if self.done or r.gate == output:
+            return False
+        r.gate = output
         self._emit(EventKind.TOGGLE, r.name)
         return True
 

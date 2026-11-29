@@ -13,7 +13,8 @@ Menus
     Esc                                back (quits from the title screen)
 
 In game
-    Left-click a router  / 1-6           toggle its gate
+    Left-click an output link            point its router's gate there
+    Left-click a router  / 1-6           gate to the router's next output
     Right-click a router / Shift + 1-6   purge (firewall)
     Space or P                           quick pause (you can still act while paused)
     Esc                                  pause menu (resume, restart, main menu)
@@ -339,9 +340,14 @@ class PlaySession:
             return
         if self.game.done or event.button not in (1, 3):
             return
-        router = self.renderer.router_at(self.window.to_canvas(event.pos))
+        pos = self.window.to_canvas(event.pos)
+        router = self.renderer.router_at(pos)
         if router is not None:
             self.act(router, purge=event.button == 3)
+            return
+        output = self.renderer.output_at(pos)
+        if output is not None and event.button == 1:
+            self.game.select(*output)
 
     def handle_events(self) -> None:
         for event in pygame.event.get():
@@ -398,7 +404,7 @@ class PlaySession:
             outcome = "secured" if self.game.outcome is Outcome.WON else "breached"
             self.last_result = f"{self.game.score} pts  ·  wave {self.game.wave + 1}  ·  {outcome}"
 
-    def draw(self, now: float, hover: int | None = None) -> None:
+    def draw(self, now: float, hover: int | None = None, hover_output: tuple[int, int] | None = None) -> None:
         canvas = self.window.canvas
         top = self.top
         if not self.in_game:
@@ -419,6 +425,7 @@ class PlaySession:
             paused=self.paused or top == "pause",
             speed=self.speed,
             hover=hover if top == "game" else None,
+            hover_output=hover_output if top == "game" else None,
             show_help=top == "help",
         )
         if top == "game":
@@ -428,6 +435,16 @@ class PlaySession:
             subtitle = f"Wave {g.wave + 1} / {g.config.n_waves}   ·   score {g.score}   ·   seed {g.seed}"
             self.view.draw_pause(canvas, self.pause_menu, now, subtitle)
 
+    def _set_cursor(self, clickable: bool) -> None:
+        """Hand cursor over routers and links, so it is clear what can be clicked."""
+        if clickable == getattr(self, "_hand", False):
+            return
+        self._hand = clickable
+        try:
+            pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if clickable else pygame.SYSTEM_CURSOR_ARROW)
+        except pygame.error:
+            pass  # no system cursors (e.g. dummy video driver)
+
     def run(self) -> None:
         clock = pygame.time.Clock()
         while self.running:
@@ -435,10 +452,14 @@ class PlaySession:
             now = pygame.time.get_ticks() / 1000.0
             self.handle_events()
             self.update(dt, now)
-            hover = None
-            if self.top == "game" and pygame.mouse.get_focused():
-                hover = self.renderer.router_at(self.window.to_canvas(pygame.mouse.get_pos()))
-            self.draw(now, hover)
+            hover = hover_output = None
+            if self.top == "game" and not self.game.done and pygame.mouse.get_focused():
+                pos = self.window.to_canvas(pygame.mouse.get_pos())
+                hover = self.renderer.router_at(pos)
+                if hover is None:
+                    hover_output = self.renderer.output_at(pos)
+            self._set_cursor(hover is not None or hover_output is not None)
+            self.draw(now, hover, hover_output)
             self.window.present(self.renderer.shake if self.in_game else (0, 0))
         pygame.quit()
 
