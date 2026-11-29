@@ -5,6 +5,9 @@
     uv run play.py --speed 0.5     # start slower
     uv run play.py --mute          # start with sound off
     uv run play.py --no-shake      # no screen shake
+    uv run play.py --baseline --player NAME
+                                   # human baseline: seeds 0, 1, 2, ... at x1, logged to
+                                   # results/human_scores.csv
 
 Menus
     Up / Down (or W / S), mouse        choose
@@ -32,10 +35,12 @@ from __future__ import annotations
 import argparse
 import math
 import random
+from pathlib import Path
 
 import pygame
 
 from packet_router_rl.game import Game, GameConfig, Outcome
+from packet_router_rl.utils.human_log import append_row, baseline_row
 from packet_router_rl.render import (
     COUNTDOWN_SECONDS,
     COUNTDOWN_STEP,
@@ -61,6 +66,8 @@ MENU_DOWN = (pygame.K_DOWN, pygame.K_s)
 MENU_SELECT = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
 HELP_CLOSE = (pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE, pygame.K_h, pygame.K_p)
 
+BASELINE_LOG = Path(__file__).resolve().parent / "results" / "human_scores.csv"
+
 PROMPT_START = "Press Space or click to start"
 PROMPT_BACK = "Press Esc, Space or click to go back"
 
@@ -71,6 +78,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--speed", type=float, default=1.0, choices=SPEEDS, help="starting game speed")
     parser.add_argument("--mute", action="store_true", help="start with sound off (M toggles it)")
     parser.add_argument("--no-shake", action="store_true", help="turn screen shake off")
+    parser.add_argument(
+        "--baseline",
+        action="store_true",
+        help="human baseline: seeds 0, 1, 2, ... (or from --seed), speed x1, no actions while paused, "
+        "every game logged to results/human_scores.csv",
+    )
+    parser.add_argument("--player", default="anonymous", help="name written to the baseline log")
     return parser.parse_args(argv)
 
 
@@ -86,7 +100,16 @@ class PlaySession:
     are pushed on top and popped to go back.
     """
 
-    def __init__(self, seed: int | None, speed: float, mute: bool = False, shake: bool = True) -> None:
+    def __init__(
+        self,
+        seed: int | None,
+        speed: float,
+        mute: bool = False,
+        shake: bool = True,
+        baseline: bool = False,
+        player: str = "anonymous",
+        log_path: Path = BASELINE_LOG,
+    ) -> None:
         self.window = Window(TITLE)
         self.sfx = Sfx(muted=mute)
         self.config = GameConfig()
@@ -95,7 +118,16 @@ class PlaySession:
         self.renderer = Renderer(self.game, sfx=self.sfx, shake=1.0 if shake else 0.0)
         self.view = MenuView()
         self.attract = AttractMode()
-        self.speed_index = SPEEDS.index(speed)
+        # Baseline mode: the same conditions as the agents' evaluation (seeds in
+        # order from 0, real-time speed, no thinking time while paused).
+        self.baseline = baseline
+        self.player = player
+        self.log_path = log_path
+        self.next_seed = seed if seed is not None else 0
+        self.logged = True  # the current game is already in the log (or was never started)
+        self.actions_taken = 0
+        self.hot_ticks = 0
+        self.speed_index = SPEEDS.index(1.0 if baseline else speed)
         self.paused = False
         self.accumulator = 0.0
         self.running = True
@@ -160,7 +192,7 @@ class PlaySession:
     def _sync_settings(self) -> None:
         self.settings_menu.item("sound").value = _on_off(not self.sfx.muted)
         self.settings_menu.item("shake").value = _on_off(self.renderer.shake_strength > 0)
-        self.settings_menu.item("speed").value = f"x{self.speed:g}"
+        self.settings_menu.item("speed").value = "x1, locked" if self.baseline else f"x{self.speed:g}"
 
     def push(self, screen: str) -> None:
         self.stack.append(screen)
@@ -181,16 +213,38 @@ class PlaySession:
                 menu.open(self.now)
 
     def go_to_menu(self) -> None:
+        self.log_game()
         self.stack = ["menu"]
         self.main_menu.focus = 0
         self.main_menu.open(self.now)
         pygame.display.set_caption(TITLE)
 
+    def log_game(self) -> None:
+        """Baseline mode: write the current game to the log once (abandoned if unfinished)."""
+        if not self.baseline or self.logged:
+            return
+        self.logged = True
+        row = baseline_row(self.game, self.player, self.actions_taken, self.hot_ticks, abandoned=not self.game.done)
+        append_row(self.log_path, row)
+
     def start_game(self, seed: int | None) -> None:
-        """New game (``seed`` None = random), opening on help the first time, then 3, 2, 1."""
+        """New game (``seed`` None = random), opening on help the first time, then 3, 2, 1.
+
+        In baseline mode the seed always comes from the baseline sequence.
+        """
+        if self.baseline:
+            self.log_game()
+            seed = self.next_seed
+            self.next_seed += 1
         self.game.reset(self._seed_or_random(seed))
         self.renderer.attach(self.game)
-        self.renderer.end_hint = "R: replay this seed     N: new game     Esc: main menu"
+        self.renderer.mode_label = "BASELINE" if self.baseline else ""
+        self.renderer.end_hint = (
+            "R / N: next game     Esc: main menu" if self.baseline else "R: replay this seed     N: new game     Esc: main menu"
+        )
+        self.logged = False
+        self.actions_taken = 0
+        self.hot_ticks = 0
         self.accumulator = 0.0
         self.paused = False
         self.result_recorded = False
@@ -215,7 +269,7 @@ class PlaySession:
             elif key == "settings":
                 self.push("settings")
             elif key == "quit":
-                self.running = False
+                self.quit()
         elif self.top == "settings":
             if key == "back":
                 self.pop()
@@ -239,17 +293,31 @@ class PlaySession:
         elif key == "shake":
             self.renderer.shake_strength = 0.0 if self.renderer.shake_strength > 0 else 1.0
         elif key == "speed":
+            if self.baseline:
+                return  # locked at x1
             self.speed_index = (self.speed_index + step) % len(SPEEDS)
         else:
             return
         self._sync_settings()
 
+    def can_act(self) -> bool:
+        """Baseline mode: no actions while paused, as the agent gets no thinking time."""
+        return not (self.baseline and self.paused)
+
     def act(self, router: int, purge: bool) -> None:
+        if not self.can_act():
+            return
         if purge:
-            if not self.game.purge(router) and not self.game.done:
+            if self.game.purge(router):
+                self.actions_taken += 1
+            elif not self.game.done:
                 self.renderer.deny(router, self.now)
-        else:
-            self.game.toggle(router)
+        elif self.game.toggle(router):
+            self.actions_taken += 1
+
+    def quit(self) -> None:
+        self.log_game()
+        self.running = False
 
     def on_key(self, event: pygame.event.Event) -> None:
         key = event.key
@@ -283,7 +351,7 @@ class PlaySession:
             self.sfx.play("ui_move", self.now)
         elif key == pygame.K_ESCAPE:
             if self.top == "menu":
-                self.running = False
+                self.quit()
             else:
                 self.pop()
 
@@ -304,10 +372,10 @@ class PlaySession:
             return
         elif key in (pygame.K_SPACE, pygame.K_p):
             self.paused = not self.paused
-        elif key == pygame.K_UP:
+        elif key == pygame.K_UP and not self.baseline:
             self.speed_index = min(len(SPEEDS) - 1, self.speed_index + 1)
             self._sync_settings()
-        elif key == pygame.K_DOWN:
+        elif key == pygame.K_DOWN and not self.baseline:
             self.speed_index = max(0, self.speed_index - 1)
             self._sync_settings()
         else:
@@ -348,8 +416,9 @@ class PlaySession:
             self.act(router, purge=event.button == 3)
             return
         output = self.renderer.output_at(pos)
-        if output is not None and event.button == 1:
-            self.game.select(*output)
+        if output is not None and event.button == 1 and self.can_act():
+            if self.game.select(*output):
+                self.actions_taken += 1
 
     def handle_events(self) -> None:
         for event in pygame.event.get():
@@ -396,6 +465,7 @@ class PlaySession:
         steps = 0
         while self.accumulator >= tick_seconds and not self.game.done:
             self.renderer.on_tick(self.game.step(), now)
+            self.hot_ticks += sum(self.game.is_hot(r) for r in range(len(self.game.routers)))
             self.accumulator -= tick_seconds
             steps += 1
             if steps == MAX_TICKS_PER_FRAME:  # the machine is too slow: drop time, not frames
@@ -405,6 +475,7 @@ class PlaySession:
             self.result_recorded = True
             outcome = "secured" if self.game.outcome is Outcome.WON else "breached"
             self.last_result = f"{self.game.score} pts  ·  wave {self.game.wave + 1}  ·  {outcome}"
+            self.log_game()
 
     def draw(self, now: float, hover: int | None = None, hover_output: tuple[int, int] | None = None) -> None:
         canvas = self.window.canvas
@@ -463,12 +534,13 @@ class PlaySession:
             self._set_cursor(hover is not None or hover_output is not None)
             self.draw(now, hover, hover_output)
             self.window.present(self.renderer.shake if self.in_game else (0, 0))
+        self.log_game()  # closing the window mid-game still records it as abandoned
         pygame.quit()
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    PlaySession(args.seed, args.speed, args.mute, not args.no_shake).run()
+    PlaySession(args.seed, args.speed, args.mute, not args.no_shake, args.baseline, args.player).run()
 
 
 if __name__ == "__main__":

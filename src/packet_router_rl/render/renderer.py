@@ -135,6 +135,7 @@ class Renderer:
         self.shake: tuple[int, int] = (0, 0)  # canvas offset to apply when presenting
         self.help_prompt = "Press Space or click to play"
         self.quick_help = False  # show the short quick-start panel instead of all the rules
+        self.mode_label = ""  # e.g. "BASELINE", shown as a HUD chip
         self.end_hint = "R: replay this seed     N: new game     Esc: quit"
         self._rng = random.Random(0)  # visual effects only, never the game
         self.fonts = Fonts()
@@ -913,6 +914,8 @@ class Renderer:
             chips.append(("PAUSED", WARNING))
         if self.sfx is not None and self.sfx.muted:
             chips.append(("MUTED", TEXT_DIM))
+        if self.mode_label:
+            chips.append((self.mode_label, ACCENT))
         for label, color in chips:
             pz = self.fonts.text(label, 13, color, bold=True)
             pbox = pz.get_rect(topleft=(box.right + 10, 14)).inflate(14, 8)

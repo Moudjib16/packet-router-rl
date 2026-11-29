@@ -201,3 +201,41 @@ def test_a_full_game_reaches_the_end_screen_and_returns_to_the_menu(session):
     frames(session, 2)  # the title screen shows the last result
     session.on_key(key(pygame.K_RETURN))  # second game: no help panel this time
     assert session.stack == ["game"] and not session.game.done
+
+
+def test_baseline_mode_matches_the_agents_conditions_and_logs_every_game(tmp_path):
+    import csv
+
+    log = tmp_path / "human_scores.csv"
+    s = play.PlaySession(seed=None, speed=2.0, baseline=True, player="tester", log_path=log)
+    try:
+        assert s.speed == 1.0  # locked, whatever --speed says
+        s.change_setting("speed", +1)
+        assert s.speed == 1.0
+
+        into_game(s)
+        assert s.game.seed == 0 and s.renderer.mode_label == "BASELINE"
+        s.on_key(key(pygame.K_UP))
+        assert s.speed == 1.0
+        s.on_key(key(pygame.K_SPACE))  # quick pause: no thinking time
+        r4 = s.game.routers[topo.ROUTERS.index("R4")]
+        s.on_click(click(s, "R4", 1))
+        assert r4.target == "S1" and s.actions_taken == 0
+        s.on_key(key(pygame.K_SPACE))
+        s.on_click(click(s, "R4", 1))
+        assert r4.target == "S2" and s.actions_taken == 1
+
+        s.on_key(key(pygame.K_n))  # abandons game 0, starts seed 1
+        assert s.game.seed == 1
+        while not s.game.done:
+            s.advance(0.25, 0.0)
+        s.on_key(key(pygame.K_ESCAPE))  # back to the menu: already logged, not twice
+    finally:
+        pygame.quit()
+
+    rows = list(csv.DictReader(log.open(encoding="utf-8")))
+    assert [r["seed"] for r in rows] == ["0", "1"]
+    assert rows[0]["outcome"] == "abandoned" and rows[0]["actions"] == "1"
+    assert rows[1]["outcome"] in ("won", "lost") and rows[1]["abandoned"] == "False"
+    assert all(r["player"] == "tester" for r in rows)
+    assert float(rows[1]["hot_ratio"]) >= 0 and "actions_per_s" in rows[1]
