@@ -782,7 +782,8 @@ class Renderer:
             st = self.fonts.text("FULL", 11, DANGER, bold=True)
             surface.blit(st, st.get_rect(topright=(rect.right - 14, y + 7)))
 
-        slot_w, gap, top = 34, 3, rect.top + 44
+        gap, top = 3, rect.top + 44
+        slot_w = min(34, (rect.width - 28 - gap * (q.capacity - 1)) // q.capacity)  # fits any capacity
         for i in range(q.capacity):
             slot = pygame.Rect(x + i * (slot_w + gap), top, slot_w, 26)
             shapes.rounded_rect(surface, slot, CELL, 4)
