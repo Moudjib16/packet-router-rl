@@ -76,12 +76,19 @@ class Game:
         self.reset(seed, schedule)
 
     # ------------------------------------------------------------------ setup
-    def reset(self, seed: int | None = None, schedule: SpawnSchedule | None = None) -> None:
-        """Start a new game. ``schedule`` overrides the traffic drawn from ``seed``."""
+    def reset(self, seed: int | None = None, schedule: SpawnSchedule | None = None, start_wave: int = 0) -> None:
+        """Start a new game. ``schedule`` overrides the traffic drawn from ``seed``.
+
+        ``start_wave`` (0-based) skips the earlier waves, for practice: the
+        traffic of the remaining waves is the same as in a full game.
+        """
         cfg = self.config
+        if not 0 <= start_wave < cfg.n_waves:
+            raise ValueError(f"start_wave must be in 0..{cfg.n_waves - 1}")
         self.seed = seed
+        self.start_wave = start_wave
         self.schedule = schedule if schedule is not None else build_schedule(cfg, seed)
-        self.tick = 0
+        self.tick = start_wave * cfg.wave_ticks
         self.score = 0
         self.integrity = cfg.integrity
         self.outcome = Outcome.RUNNING

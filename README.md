@@ -42,7 +42,7 @@ uv sync
 
 `uv run play.py [--seed N] [--speed 0.5] [--mute] [--no-shake]`. The same seed always gives the same traffic, whatever you do.
 
-The game opens on a title screen (Play, How to play, Settings, Quit) with a live demo network behind it. Menus work with the arrow keys (or W / S), Enter and Esc, or with the mouse. Settings: sound, screen shake and game speed. The first game of a session opens on a short quick start, and the banner of each early wave introduces one new rule (H shows them all); every game starts with a 3-2-1 countdown.
+The game opens on a title screen (Play, How to play, Settings, Quit) with a live demo network behind it. Menus work with the arrow keys (or W / S), Enter and Esc, or with the mouse. Settings: sound, screen shake, game speed and a practice start (begin at a later wave; such games are marked as practice). The first game of a session opens on a short quick start, and the banner of each early wave introduces one new rule (H shows them all); every game starts with a 3-2-1 countdown.
 
 | Input (in game) | Action |
 |---|---|

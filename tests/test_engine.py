@@ -368,3 +368,14 @@ def test_same_seed_and_actions_give_the_same_game():
     a, events_a = _random_game(5)
     b, events_b = _random_game(5)
     assert events_a == events_b and a.score == b.score and a.tick == b.tick
+
+
+def test_practice_start_skips_waves_but_keeps_their_traffic():
+    full, practice = Game(GameConfig(), seed=5), Game(GameConfig(), seed=5)
+    practice.reset(5, start_wave=3)
+    assert practice.tick == 900 and practice.wave == 3 and practice.start_wave == 3
+    assert practice.schedule == full.schedule
+    events = practice.step()
+    assert EventKind.WAVE_START in [e.kind for e in events]
+    with pytest.raises(ValueError):
+        practice.reset(5, start_wave=10)

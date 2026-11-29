@@ -128,6 +128,7 @@ class PlaySession:
         self.actions_taken = 0
         self.hot_ticks = 0
         self.speed_index = SPEEDS.index(1.0 if baseline else speed)
+        self.start_wave = 0  # practice: skip the first waves (never in baseline mode)
         self.paused = False
         self.accumulator = 0.0
         self.running = True
@@ -143,7 +144,7 @@ class PlaySession:
             [
                 MenuItem("play", "Play", "10 waves of rising traffic. Keep your integrity above zero."),
                 MenuItem("howto", "How to play", "Packets, gates, purges, heat and quarantine on one page."),
-                MenuItem("settings", "Settings", "Sound, screen shake and game speed."),
+                MenuItem("settings", "Settings", "Sound, screen shake, game speed and practice."),
                 MenuItem("quit", "Quit", "Close the game."),
             ]
         )
@@ -152,6 +153,7 @@ class PlaySession:
                 MenuItem("sound", "Sound", "Sound effects (M in game).", value=""),
                 MenuItem("shake", "Screen shake", "Shake on leaks, crashes and purges.", value=""),
                 MenuItem("speed", "Game speed", "How fast time runs (Up / Down in game).", value=""),
+                MenuItem("start_wave", "Start at wave", "Practice the later waves. Scores are not comparable.", value=""),
                 MenuItem("back", "Back", "Return to the title screen."),
             ]
         )
@@ -193,6 +195,7 @@ class PlaySession:
         self.settings_menu.item("sound").value = _on_off(not self.sfx.muted)
         self.settings_menu.item("shake").value = _on_off(self.renderer.shake_strength > 0)
         self.settings_menu.item("speed").value = "x1, locked" if self.baseline else f"x{self.speed:g}"
+        self.settings_menu.item("start_wave").value = "1, locked" if self.baseline else str(self.start_wave + 1)
 
     def push(self, screen: str) -> None:
         self.stack.append(screen)
@@ -236,9 +239,12 @@ class PlaySession:
             self.log_game()
             seed = self.next_seed
             self.next_seed += 1
-        self.game.reset(self._seed_or_random(seed))
+        self.game.reset(self._seed_or_random(seed), start_wave=0 if self.baseline else self.start_wave)
         self.renderer.attach(self.game)
-        self.renderer.mode_label = "BASELINE" if self.baseline else ""
+        if self.baseline:
+            self.renderer.mode_label = "BASELINE"
+        else:
+            self.renderer.mode_label = "PRACTICE" if self.start_wave else ""
         self.renderer.end_hint = (
             "R / N: next game     Esc: main menu" if self.baseline else "R: replay this seed     N: new game     Esc: main menu"
         )
@@ -296,6 +302,10 @@ class PlaySession:
             if self.baseline:
                 return  # locked at x1
             self.speed_index = (self.speed_index + step) % len(SPEEDS)
+        elif key == "start_wave":
+            if self.baseline:
+                return  # baseline games are always full games
+            self.start_wave = (self.start_wave + step) % self.config.n_waves
         else:
             return
         self._sync_settings()
@@ -475,6 +485,8 @@ class PlaySession:
             self.result_recorded = True
             outcome = "secured" if self.game.outcome is Outcome.WON else "breached"
             self.last_result = f"{self.game.score} pts  ·  wave {self.game.wave + 1}  ·  {outcome}"
+            if self.game.start_wave:
+                self.last_result += "  (practice)"
             self.log_game()
 
     def draw(self, now: float, hover: int | None = None, hover_output: tuple[int, int] | None = None) -> None:

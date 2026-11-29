@@ -126,6 +126,12 @@ def test_settings_change_sound_shake_and_speed(session):
     assert session.speed == 0.75 and settings.item("speed").value == "x0.75"
     session.on_key(key(pygame.K_m))  # the in-game mute key keeps the menu in sync
     assert settings.item("sound").value == "On"
+    session.on_key(key(pygame.K_DOWN))
+    session.on_key(key(pygame.K_RIGHT))  # practice: start at wave 2
+    assert session.start_wave == 1 and settings.item("start_wave").value == "2"
+    session.start_game(None)
+    assert session.game.wave == 1 and session.game.tick == session.config.wave_ticks
+    assert session.renderer.mode_label == "PRACTICE"
 
 
 def test_mouse_and_keys_control_routers(session):

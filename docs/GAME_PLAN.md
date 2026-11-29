@@ -212,7 +212,7 @@ Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of
 
 ### Pacing: a breather at the end of each wave
 
-Pressure used to rise without a break for five minutes. Now nothing spawns in the last 3 s of each wave (`wave_rest_ticks = 30`; DDoS bursts end before it), so the network drains and the pressure rises in steps: wave, rest, harder wave. When the rest starts, a banner announces the cleared wave and previews the next one (packets per second, red share, DDoS bursts), so a new threat is never a surprise. Each wave now carries 10% fewer packets: the scripted player reaches wave 8.6 instead of 8.4 (6.9 instead of 6.8 with one action per 2 ticks).
+Pressure used to rise without a break for five minutes. Now nothing spawns in the last 3 s of each wave (`wave_rest_ticks = 30`; DDoS bursts end before it), so the network drains and the pressure rises in steps: wave, rest, harder wave. When the rest starts, a banner announces the cleared wave and previews the next one (packets per second, red share, DDoS bursts), so a new threat is never a surprise. Each wave now carries 10% fewer packets: the scripted player reaches wave 8.6 instead of 8.4 (6.9 instead of 6.8 with one action per 2 ticks). For human players only, a practice setting starts a game at a later wave (same traffic as the full game from that point), so a loss in wave 8 does not mean replaying seven easy waves; baseline games and the agent always play full games.
 
 ### Teaching: one new idea per wave
 
