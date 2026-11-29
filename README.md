@@ -136,6 +136,8 @@ report/slides.tex, slides.pdf   the report (slides)
 | Human baseline games | `results/human_scores.csv` | yes |
 | Ablations | `results/ablations.csv` | yes |
 | Figures | `figures/*.png` (written by `evaluate.ipynb`) | yes |
+| Tables of the slides | `report/tables/summary.tex`, `stats.tex` (written by `evaluate.ipynb`) | yes |
+| Slides | `report/slides.tex` → `report/slides.pdf` | yes |
 
 ## Working environment
 
