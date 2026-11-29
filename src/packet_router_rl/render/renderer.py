@@ -38,7 +38,6 @@ from .theme import (
     BORDER,
     CELL,
     CELL_EDGE,
-    CELL_SIZE,
     DANGER,
     FIREWALL,
     GRID_DOT,
@@ -500,6 +499,9 @@ class Renderer:
         entry_links = set(topo.ENTRY_LINK.values())
         # inactive first, so active links are drawn on top where they cross
         order = sorted(range(len(self.game.links)), key=lambda i: i in active)
+        # Figure and ground: live routes and packets stand out; links a gate does
+        # not use, and empty cells, stay in the background.
+        idle = lerp_color(BG, LINK_IDLE, 0.75)
         for i in order:
             a, b = self.layout.link_ends[i]
             if i in entry_links:
@@ -507,17 +509,15 @@ class Renderer:
             elif i in active:
                 color, width = lerp_color(LINK_IDLE, ACCENT, 0.7), 3
             else:
-                color, width = LINK_IDLE, 2
+                color, width = idle, 2
             self._thick_line(surface, a, b, width, color)
             self._arrow_head(surface, a, b, color if i not in active else lerp_color(LINK_IDLE, ACCENT, 0.9))
             if i in active:
                 self._flow_dots(surface, a, b, now, ACCENT if i not in entry_links else lerp_color(LINK_ENTRY, ACCENT, 0.5))
         for i in range(len(self.game.links)):
+            dot = lerp_color(BG, ACCENT, 0.45) if i in active else lerp_color(BG, CELL_EDGE, 1.2)
             for x, y in self.layout.cells[i]:
-                rect = pygame.Rect(0, 0, CELL_SIZE, CELL_SIZE)
-                rect.center = (round(x), round(y))
-                shapes.rounded_rect(surface, rect, CELL, 5)
-                shapes.rounded_rect(surface, rect, CELL_EDGE, 5, width=1)
+                shapes.circle(surface, (x, y), 2.5 if i in active else 2, dot)
 
     def _arrow_head(self, surface, a: Point, b: Point, color: Color) -> None:
         dx, dy = b[0] - a[0], b[1] - a[1]
