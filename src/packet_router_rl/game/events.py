@@ -11,27 +11,23 @@ from .entities import PacketKind
 class EventKind(IntEnum):
     # packet outcomes (each packet gets at most one)
     DELIVERED = 0  # green packet processed by a server
-    PRIORITY_ON_TIME = 1  # yellow packet processed before its deadline
-    PRIORITY_LATE = 2  # yellow packet processed after its deadline
-    QUARANTINED = 3  # red packet stored in Q
-    PURGED = 4  # red packet destroyed by a purge
-    LEAKED = 5  # red packet reached a server, breached a full Q or overflowed an entry (-1 integrity)
-    LOST = 6  # green/yellow packet lost (see LossReason)
+    QUARANTINED = 1  # red packet stored in Q
+    PURGED = 2  # red packet destroyed by a purge
+    LEAKED = 3  # red packet reached a server, breached a full Q or overflowed an entry (-1 integrity)
+    LOST = 4  # green packet lost (see LossReason)
     # other events
-    SERVER_CRASH = 7
-    SERVER_RECOVERED = 8
-    TOGGLE = 9
-    PURGE = 10
-    WAVE_START = 11
-    DDOS_BURST = 12
+    SERVER_CRASH = 5
+    SERVER_RECOVERED = 6
+    TOGGLE = 7
+    PURGE = 8
+    WAVE_START = 9
+    DDOS_BURST = 10
 
 
 # Events that end a packet's life (or, for LEAKED/QUARANTINED, settle its score).
 OUTCOME_EVENTS = frozenset(
     {
         EventKind.DELIVERED,
-        EventKind.PRIORITY_ON_TIME,
-        EventKind.PRIORITY_LATE,
         EventKind.QUARANTINED,
         EventKind.PURGED,
         EventKind.LEAKED,

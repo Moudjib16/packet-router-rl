@@ -50,11 +50,11 @@ def test_config_derived_values():
     assert cfg.total_ticks == 3000
     assert cfg.wave_of(0) == 0 and cfg.wave_of(299) == 0 and cfg.wave_of(300) == 1
     assert cfg.wave_of(2999) == 9
-    assert cfg.mix(0) == pytest.approx((0.85, 0.15, 0.0))
-    assert cfg.mix(9) == pytest.approx((0.50, 0.15, 0.35))
+    assert cfg.red_share(0) == 0.0
+    assert cfg.red_share(9) == pytest.approx(0.35)
     rates = [cfg.spawn_rate(w) for w in range(10)]
     assert rates == sorted(rates) and rates[0] < rates[-1]
-    reds = [cfg.mix(w)[2] for w in range(10)]
+    reds = [cfg.red_share(w) for w in range(10)]
     assert reds == sorted(reds)
 
 
@@ -63,10 +63,10 @@ def test_difficulty_curve_starts_gentle_and_reaches_the_same_peak():
     assert curved.difficulty_curve > 1
     for w in (0, 9):  # same first and last waves
         assert curved.spawn_rate(w) == pytest.approx(linear.spawn_rate(w))
-        assert curved.mix(w) == pytest.approx(linear.mix(w))
+        assert curved.red_share(w) == pytest.approx(linear.red_share(w))
     for w in range(1, 9):  # every wave in between is easier than a straight line
         assert curved.spawn_rate(w) < linear.spawn_rate(w)
-        assert curved.mix(w)[2] < linear.mix(w)[2]
+        assert curved.red_share(w) < linear.red_share(w)
     steps = [curved.spawn_rate(w + 1) - curved.spawn_rate(w) for w in range(9)]
     assert steps == sorted(steps)  # each wave adds more traffic than the previous one
     assert linear.progress(3) == pytest.approx(3 / 9)
@@ -85,7 +85,7 @@ def test_ddos_bursts_start_at_wave_4():
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"mix_first": (0.5, 0.5, 0.5)},
+        {"red_share_last": 1.5},
         {"spawn_rate_last": 1.5},
         {"server_service_ticks": (2, 3)},
         {"link_length": 0},

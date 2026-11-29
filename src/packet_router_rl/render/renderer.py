@@ -115,8 +115,6 @@ EVENT_SOUNDS: dict[EventKind, str] = {
     EventKind.TOGGLE: "toggle",
     EventKind.PURGE: "purge",
     EventKind.DELIVERED: "deliver",
-    EventKind.PRIORITY_LATE: "deliver",
-    EventKind.PRIORITY_ON_TIME: "priority",
     EventKind.QUARANTINED: "quarantine",
     EventKind.LOST: "lost",
     EventKind.LEAKED: "leak",
@@ -246,7 +244,7 @@ class Renderer:
         """One line about 0-based ``wave``: traffic, red share and DDoS bursts."""
         cfg = self.game.config
         per_second = len(topo.ENTRIES) * cfg.spawn_rate(wave) / cfg.tick_seconds
-        text = f"Next: {per_second:.1f} packets/s, {100 * cfg.mix(wave)[2]:.0f}% red"
+        text = f"Next: {per_second:.1f} packets/s, {100 * cfg.red_share(wave):.0f}% red"
         bursts = cfg.ddos_bursts(wave)
         if bursts:
             text += f", {bursts} DDoS burst{'s' if bursts > 1 else ''}"
@@ -312,10 +310,8 @@ class Renderer:
                 self._burst(pos, 7, (PACKET_COLORS[PacketKind.MALICIOUS], FIREWALL), now, 150, 0.5, 6)
             elif k is EventKind.TOGGLE:
                 self._effects.append(_Effect("toggle", e.node, ACCENT, now, 0.25))
-            elif k in (EventKind.DELIVERED, EventKind.PRIORITY_ON_TIME, EventKind.PRIORITY_LATE):
-                kind = PacketKind.PRIORITY if k is EventKind.PRIORITY_ON_TIME else PacketKind.NORMAL
-                color = PACKET_COLORS[kind]  # the card flashes the colour of what arrived
-                self._pulses[e.node] = (color, now)
+            elif k is EventKind.DELIVERED:
+                self._pulses[e.node] = (PACKET_COLORS[PacketKind.NORMAL], now)  # the colour of what arrived
             elif k is EventKind.QUARANTINED:
                 self._pulses[e.node] = (FIREWALL, now)
             elif k is EventKind.LEAKED:
@@ -368,7 +364,7 @@ class Renderer:
         """One new idea per wave (0-based wave -> banner line), so the rules are
         learned in play rather than all at once on the help screen."""
         cfg = self.game.config
-        first_red = next((w for w in range(cfg.n_waves) if cfg.mix(w)[2] > 0), 1)
+        first_red = next((w for w in range(cfg.n_waves) if cfg.red_share(w) > 0), 1)
         ddos = cfg.ddos_first_wave - 1
         lessons = {
             0: "Click a link to route a router's packets along it. Spread them over the servers",
@@ -698,9 +694,7 @@ class Renderer:
 
     def _draw_packets(self, surface, alpha: float, targeted: set[int] = frozenset()) -> None:
         t = _smooth(alpha)
-        deadline = self.game.config.priority_deadline
         now_tick = self.game.tick
-        yellow = PACKET_COLORS[PacketKind.PRIORITY]
         for packet, _, _ in self.game.packets_in_network():
             cur = self._cur.get(packet.pid)
             if cur is None:
@@ -710,14 +704,7 @@ class Renderer:
             if packet.pid in targeted:  # would be destroyed by the previewed purge
                 shapes.glow(surface, pos, 13, FIREWALL, 90)
                 shapes.ring(surface, pos, 13, FIREWALL, 2)
-            late = False
-            if packet.kind is PacketKind.PRIORITY:
-                left = 1 - (now_tick - packet.spawn_tick + alpha) / deadline
-                late = left < 0
-                if not late:  # deadline ring: shrinks clockwise, turns red near the end
-                    color = yellow if left > 0.33 else DANGER
-                    shapes.arc(surface, pos, 13, lerp_color(BG, color, 0.85), left, 2)
-            shapes.packet(surface, packet.kind, pos, PACKET_SIZE, late=late)
+            shapes.packet(surface, packet.kind, pos, PACKET_SIZE)
 
     def _card_frame(self, surface, rect: pygame.Rect, border: Color) -> None:
         shapes.rounded_rect(surface, rect, PANEL, 12)
@@ -1035,9 +1022,6 @@ class Renderer:
             label = self.fonts.text(PACKET_NAMES[kind], 13, TEXT_DIM)
             surface.blit(label, label.get_rect(midleft=(x + 20, y)))
             x += 34 + label.get_width()
-        shapes.packet(surface, PacketKind.PRIORITY, (x + 7, y), 12, late=True)
-        late = self.fonts.text("Late", 13, TEXT_DIM)
-        surface.blit(late, late.get_rect(midleft=(x + 20, y)))
 
         hints = "Click a link: route there     Click a router / 1-6: next output     Right-click / Shift+1-6: purge     Space: pause     H: help"
         text = self.fonts.text(hints, 12, TEXT_FAINT)
@@ -1117,15 +1101,13 @@ class Renderer:
         surface.blit(s, s.get_rect(center=(box.centerx, box.top + 88)))
 
         c = game.counts
-        valid = game.spawned[PacketKind.NORMAL] + game.spawned[PacketKind.PRIORITY]
-        delivered = c[EventKind.DELIVERED] + c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
-        yellow = c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
+        valid = game.spawned[PacketKind.NORMAL]
+        delivered = c[EventKind.DELIVERED]
         blocked = c[EventKind.QUARANTINED] + c[EventKind.PURGED]
         red = blocked + c[EventKind.LEAKED]
         rows = [
             ("Score", f"{game.score}"),
             ("Valid packets delivered", f"{delivered} / {valid}" + (f"  ({100 * delivered / valid:.0f}%)" if valid else "")),
-            ("Priority on time", f"{c[EventKind.PRIORITY_ON_TIME]} / {yellow}"),
             ("Red packets blocked", f"{blocked} / {red}" + (f"  ({100 * blocked / red:.0f}%)" if red else "")),
             ("Quarantined / purged", f"{c[EventKind.QUARANTINED]} / {c[EventKind.PURGED]}"),
             ("Server crashes", f"{c[EventKind.SERVER_CRASH]}"),
@@ -1152,7 +1134,6 @@ class Renderer:
         cfg = self.game.config
         goals = [
             (PacketKind.NORMAL, "Deliver to any working server", "+1"),
-            (PacketKind.PRIORITY, f"Deliver within {cfg.priority_deadline * cfg.tick_seconds:g} s: the ring shows time left, hollow = late", "+3 / +1"),
             (PacketKind.MALICIOUS, "Keep away from servers: send to Q or purge", "+1  /  −5 and −1 integrity"),
         ]
         for kind, text, pts in goals:

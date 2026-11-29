@@ -105,10 +105,6 @@ def _deliver(freq: float) -> Callable[[], Wave]:
     return lambda: _shaped(_tone(freq, 0.05), 0.002, 0.04)
 
 
-def _priority() -> Wave:
-    return _seq(_shaped(_tone(1568, 0.06), 0.002, 0.03), _shaped(_tone(2093, 0.09), 0.002, 0.07))
-
-
 def _quarantine() -> Wave:
     return _shaped(_tone(190, 0.1, 90), 0.002, 0.07)
 
@@ -178,7 +174,6 @@ RECIPES: dict[str, tuple[Callable[[], Wave], float, float]] = {
     "deliver_0": (_deliver(1319), 0.09, 0.0),
     "deliver_1": (_deliver(1480), 0.09, 0.0),
     "deliver_2": (_deliver(1568), 0.09, 0.0),
-    "priority": (_priority, 0.16, 0.08),
     "quarantine": (_quarantine, 0.28, 0.06),
     "lost": (_lost, 0.16, 0.12),
     "leak": (_leak, 0.32, 0.12),

@@ -15,11 +15,9 @@ class ScoreTable:
     """Points awarded for each game event (the score shown on screen)."""
 
     green_delivered: int = 1
-    yellow_on_time: int = 3
-    yellow_late: int = 1
     red_stopped: int = 1  # quarantined or purged
     red_leaked: int = -5  # reached a server or breached a full quarantine
-    valid_lost: int = -1  # green/yellow sent to Q, dropped at a crashed server, ...
+    valid_lost: int = -1  # green sent to Q, dropped at a crashed server, ...
     server_crash: int = -5
 
 
@@ -53,9 +51,10 @@ class GameConfig:
     # Spawn probability per entry per tick, from the first wave to the last.
     spawn_rate_first: float = 0.035
     spawn_rate_last: float = 0.20
-    # Packet mix (green, yellow, red), from the first wave to the last.
-    mix_first: tuple[float, float, float] = (0.85, 0.15, 0.00)
-    mix_last: tuple[float, float, float] = (0.50, 0.15, 0.35)
+    # Share of red (malicious) packets, from the first wave to the last; the
+    # rest is valid traffic.
+    red_share_first: float = 0.0
+    red_share_last: float = 0.35
     # Difficulty curve: wave w sits at progress (w / (n_waves - 1)) ** curve
     # between the first and last values above. 1.0 is a straight line; above 1
     # the early waves stay gentle while the player learns, and the pressure
@@ -69,7 +68,6 @@ class GameConfig:
     # Players (and the agent's observation) are warned this many ticks before a
     # burst starts. Information only: it does not change the traffic.
     ddos_warning_ticks: int = 30
-    priority_deadline: int = 60  # yellow packets: ticks from spawn to delivery
     # Red packets that find their entry link full wait in a backlog of at most
     # this size; one more overflows the entry and leaks (-1 integrity). Without
     # the limit, a jammed network would hold attacks back for free.
@@ -108,13 +106,9 @@ class GameConfig:
                 raise ValueError(f"{name} must be >= 1, got {value}")
         if len(self.server_service_ticks) != 3 or min(self.server_service_ticks) < 1:
             raise ValueError("server_service_ticks needs 3 values >= 1")
-        for name in ("spawn_rate_first", "spawn_rate_last"):
+        for name in ("spawn_rate_first", "spawn_rate_last", "red_share_first", "red_share_last"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ValueError(f"{name} must be a probability")
-        for name in ("mix_first", "mix_last"):
-            mix = getattr(self, name)
-            if len(mix) != 3 or min(mix) < 0 or abs(sum(mix) - 1.0) > 1e-9:
-                raise ValueError(f"{name} must be 3 non-negative shares summing to 1")
         if not 0 <= self.wave_rest_ticks < self.wave_ticks:
             raise ValueError("wave_rest_ticks must be shorter than a wave")
         if self.ddos_first_wave < 1:
@@ -149,11 +143,10 @@ class GameConfig:
         t = self.progress(wave)
         return self.spawn_rate_first + t * (self.spawn_rate_last - self.spawn_rate_first)
 
-    def mix(self, wave: int) -> tuple[float, float, float]:
+    def red_share(self, wave: int) -> float:
+        """Share of red packets in the regular traffic of 0-based ``wave``."""
         t = self.progress(wave)
-        green, yellow, red = (a + t * (b - a) for a, b in zip(self.mix_first, self.mix_last))
-        total = green + yellow + red
-        return (green / total, yellow / total, red / total)
+        return self.red_share_first + t * (self.red_share_last - self.red_share_first)
 
     def ddos_bursts(self, wave: int) -> int:
         """Number of DDoS bursts in 0-based ``wave``."""

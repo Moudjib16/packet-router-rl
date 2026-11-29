@@ -120,8 +120,6 @@ class Game:
         s = cfg.score
         self._points = {
             EventKind.DELIVERED: s.green_delivered,
-            EventKind.PRIORITY_ON_TIME: s.yellow_on_time,
-            EventKind.PRIORITY_LATE: s.yellow_late,
             EventKind.QUARANTINED: s.red_stopped,
             EventKind.PURGED: s.red_stopped,
             EventKind.LEAKED: s.red_leaked,
@@ -330,10 +328,6 @@ class Game:
                 packet = server.buffer.popleft()
                 if packet.kind is PacketKind.NORMAL:
                     self._emit(EventKind.DELIVERED, server.name, packet)
-                elif packet.kind is PacketKind.PRIORITY:
-                    on_time = t - packet.spawn_tick <= self.config.priority_deadline
-                    kind = EventKind.PRIORITY_ON_TIME if on_time else EventKind.PRIORITY_LATE
-                    self._emit(kind, server.name, packet)
                 # A red packet in a buffer was already scored when it arrived.
 
         q = self.quarantine

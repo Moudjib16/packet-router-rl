@@ -41,8 +41,7 @@ def _kind_shares(wave: int, seeds=range(30)) -> tuple[dict, int]:
 def test_first_wave_mix_and_rate():
     shares, total = _kind_shares(0)
     assert shares[PacketKind.MALICIOUS] == 0.0
-    assert shares[PacketKind.NORMAL] == pytest.approx(0.85, abs=0.03)
-    assert shares[PacketKind.PRIORITY] == pytest.approx(0.15, abs=0.03)
+    assert shares[PacketKind.NORMAL] == 1.0
     expected = 30 * (CFG.wave_ticks - CFG.wave_rest_ticks) * 3 * CFG.spawn_rate(0)
     assert total == pytest.approx(expected, rel=0.08)
 
@@ -60,8 +59,7 @@ def test_nothing_spawns_during_the_breather_at_the_end_of_each_wave(seed):
 
 def test_last_wave_mix():
     shares, _ = _kind_shares(9)
-    assert shares[PacketKind.NORMAL] == pytest.approx(0.50, abs=0.03)
-    assert shares[PacketKind.PRIORITY] == pytest.approx(0.15, abs=0.03)
+    assert shares[PacketKind.NORMAL] == pytest.approx(0.65, abs=0.03)
     assert shares[PacketKind.MALICIOUS] == pytest.approx(0.35, abs=0.03)
 
 

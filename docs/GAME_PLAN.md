@@ -45,7 +45,7 @@ Everything in the project brief is implemented as written. These are the points 
 |---|---|---|
 | Can a router hold packets? | Yes, **1 slot**. Purge clears it. | "inside router R" in the purge rule |
 | Router with two input links | Pulls **round-robin** from the inputs | Fair, no starvation |
-| When is a packet "delivered"? | When the server **finishes processing** it | Makes buffer waits count against the yellow deadline |
+| When is a packet "delivered"? | When the server **finishes processing** it | Buffer waits are part of the trip |
 | Red packet reaching a server | −5, −1 integrity, and it **takes a buffer slot** | A DDoS should also eat server capacity |
 | Red packet at a crashed server | Still a leak | One simple rule: red reaching a server = leak |
 | Valid packets in the buffer when a server crashes | Each counts as **lost** (−1) on top of the −5 crash | Every packet ends with exactly one outcome |
@@ -72,7 +72,7 @@ Actions (gate select or toggle / purge) are applied first, then the tick is reso
 7. Waiting red packets enter their entry link if cell 0 is free, then new packets spawn (valid ones are lost if cell 0 is taken, red ones wait).
 8. Heat decays by 1; the game checks for win or loss (after tick 3000: win once the network holds no red packet, see the final flush above).
 
-Minimum trip: a packet spawned at tick 0 enters a server buffer at tick 14, then waits for its service time (S1: delivered at tick 17), well inside the 60-tick yellow deadline.
+Minimum trip: a packet spawned at tick 0 enters a server buffer at tick 14, then waits for its service time (S1 at 5 ticks per packet: delivered at tick 19).
 
 ## 3. Tasks
 
@@ -82,7 +82,7 @@ Each task ends with passing tests and one commit.
 |---|---|---|
 | T0 | This plan | Committed |
 | T1 | `config.py` + `topology.py` | Links of 4 cells (18 at first, 17 since R5 lost its Q output); every entry can reach S1, S2, S3 and Q; tests pass |
-| T2 | `spawner.py` | Same seed ⇒ same schedule; wave mix matches 85/15/0 → 50/15/35; bursts only from wave 4; tests pass |
+| T2 | `spawner.py` | Same seed ⇒ same schedule; red share 0% → 35% (first version: green/yellow/red 85/15/0 → 50/15/35); bursts only from wave 4; tests pass |
 | T3 | `entities.py`, `events.py`, `engine.py`: movement, routers, gates, servers, **server overheat**, Q, score, integrity, win/loss | Rule tests for each mechanic; a packet-conservation test (every spawned packet is in flight or has exactly one outcome) |
 | T4 | **Thermal firewall**: purge, heat, hot routers, cooldown, action mask | Purge / heat / cooldown tests pass |
 | T5 | `headless.py` + balance pass | `python -m packet_router_rl.game.headless` runs games without a window; idle and random play lose, simple scripted play survives longer; numbers recorded below |
@@ -208,11 +208,15 @@ After the layout and firewall changes, crashes never changed the outcome: integr
 | (5, 6, 8), score only | 8.3, 0 crashes | 8.4, 6.8 crashes |
 | (5, 6, 8), 1 integrity (now) | 8.3, 0 crashes | 7.8, 5.5 crashes |
 
-Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of valid packets delivered, the same wave with the agent's action budget), while the fastest-server plan now loses about half a wave and 5 integrity to crashes.
+Balanced routing is unaffected (no crash, 98% of valid packets delivered, the same wave with the agent's action budget), while the fastest-server plan now loses about half a wave and 5 integrity to crashes.
 
 ### Heat no longer slows routers
 
 With heat as the purge resource, the half-speed slowdown of hot routers changed the scripted player's result by 0.1 waves, and a harsher slowdown was the one way back to the jamming exploit (§4, first section). It was removed: heat now only blocks purges. The rules are simpler to explain and the observation loses nothing the outcome depends on.
+
+### Priority packets removed
+
+The first version had a third packet type: yellow priority packets worth +3 if delivered within 6 s of spawning (+1 when late). No decision affected them: they arrived on time 100% of the time when the player did nothing, 99.5% with random clicks and 100% with the scripted player at the agent's action budget (30 seeds each). A tighter deadline only added noise (25 ticks: 82% scripted, 78% random), because being on time just means a short server queue, which load balancing already rewards. They were removed: traffic is now valid (green) or malicious (red), and the red share ramps from 0% in wave 1 to 35% in wave 10.
 
 ### Pacing: a breather at the end of each wave
 
@@ -224,7 +228,7 @@ The help screen used to list every rule before the first tick. The first game no
 
 ### Visual language
 
-- **Colours mean one thing each.** Green, yellow and red are for packets only. Normal states stay quiet (plain text colours), positive outcomes and prompts use the cyan accent, overload and incoming threats are orange (the heat colour; a filling server also says NEAR FULL in words), and damage is red, the colour of the attack that caused it.
+- **Colours mean one thing each.** Green and red are for packets only. Normal states stay quiet (plain text colours), positive outcomes and prompts use the cyan accent, overload and incoming threats are orange (the heat colour; a filling server also says NEAR FULL in words), and damage is red, the colour of the attack that caused it.
 - **Figure and ground.** Live routes and packets stand out; links no gate uses, and empty cells (small dots), stay in the background.
 - **One signature element.** Each gate is drawn as a railway switch: a socket per output and a blade that swings to the output in use, which is exactly what a gate does.
 

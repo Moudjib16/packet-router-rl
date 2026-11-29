@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from helpers import G, R, ROUTER, SERVER, Y, game_with, link, packet, run
+from helpers import G, R, ROUTER, SERVER, game_with, link, packet, run
 from packet_router_rl.game import (
     Action,
     EventKind,
@@ -211,16 +211,6 @@ def test_server_processing_rate(server):
     assert game.counts[EventKind.DELIVERED] == 4
     game.step()
     assert game.counts[EventKind.DELIVERED] == 5
-
-
-def test_priority_deadline():
-    game = game_with()
-    s1 = game.servers[SERVER["S1"]]
-    s1.buffer.extend([packet(Y, spawn_tick=0), packet(Y, spawn_tick=-100)])
-    run(game, 2 * s1.service_ticks)
-    assert game.counts[EventKind.PRIORITY_ON_TIME] == 1
-    assert game.counts[EventKind.PRIORITY_LATE] == 1
-    assert game.score == 3 + 1
 
 
 def test_red_packet_at_a_server_leaks_and_takes_a_buffer_slot():

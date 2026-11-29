@@ -1,8 +1,7 @@
 """Antialiased drawing helpers, including the three packet shapes.
 
 Each packet type has its own shape as well as its own colour, so the game
-stays readable with colour blindness: square = normal, diamond = priority,
-triangle = malicious.
+stays readable with colour blindness: square = normal, triangle = malicious.
 """
 
 from __future__ import annotations
@@ -53,16 +52,13 @@ def packet_points(kind: PacketKind, center: Point, size: float) -> list[Point]:
     if kind is PacketKind.NORMAL:  # square
         h *= 0.86
         return [(x - h, y - h), (x + h, y - h), (x + h, y + h), (x - h, y + h)]
-    if kind is PacketKind.PRIORITY:  # diamond
-        h *= 1.12
-        return [(x, y - h), (x + h, y), (x, y + h), (x - h, y)]
     # triangle pointing up
     h *= 1.1
     return [(x, y - h), (x + h, y + h * 0.8), (x - h, y + h * 0.8)]
 
 
-def packet(surface: pygame.Surface, kind: PacketKind, center: Point, size: float, late: bool = False, alpha: int = 255) -> None:
-    """Draw a packet. A late priority packet is drawn hollow."""
+def packet(surface: pygame.Surface, kind: PacketKind, center: Point, size: float, alpha: int = 255) -> None:
+    """Draw a packet."""
     color = PACKET_COLORS[kind]
     pts = packet_points(kind, center, size)
     if alpha < 255:
@@ -73,9 +69,6 @@ def packet(surface: pygame.Surface, kind: PacketKind, center: Point, size: float
         surface.blit(layer, (center[0] - pad, center[1] - pad))
         return
     polygon(surface, pts, color)
-    if late:
-        inner = packet_points(kind, center, size * 0.45)
-        polygon(surface, inner, BG)
 
 
 def rounded_rect(surface: pygame.Surface, rect: pygame.Rect, color: Color, radius: int = 8, width: int = 0) -> None:

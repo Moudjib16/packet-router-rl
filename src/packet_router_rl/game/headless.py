@@ -64,10 +64,9 @@ def run_episode(policy: Policy, seed: int, config: GameConfig = DEFAULT_CONFIG) 
 def summarize(game: Game) -> dict[str, float | int | str]:
     """Flat statistics of a game, ready for a table or a CSV row."""
     c, losses, spawned = game.counts, game.losses, game.spawned
-    valid_spawned = spawned[PacketKind.NORMAL] + spawned[PacketKind.PRIORITY]
-    delivered = c[EventKind.DELIVERED] + c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
+    valid_spawned = spawned[PacketKind.NORMAL]
+    delivered = c[EventKind.DELIVERED]
     red_resolved = c[EventKind.QUARANTINED] + c[EventKind.PURGED] + c[EventKind.LEAKED]
-    yellow_done = c[EventKind.PRIORITY_ON_TIME] + c[EventKind.PRIORITY_LATE]
     return {
         "seed": game.seed,
         "outcome": game.outcome.value,
@@ -76,11 +75,8 @@ def summarize(game: Game) -> dict[str, float | int | str]:
         "score": game.score,
         "integrity": game.integrity,
         "spawned_green": spawned[PacketKind.NORMAL],
-        "spawned_yellow": spawned[PacketKind.PRIORITY],
         "spawned_red": spawned[PacketKind.MALICIOUS],
         "delivered_green": c[EventKind.DELIVERED],
-        "yellow_on_time": c[EventKind.PRIORITY_ON_TIME],
-        "yellow_late": c[EventKind.PRIORITY_LATE],
         "red_quarantined": c[EventKind.QUARANTINED],
         "red_purged": c[EventKind.PURGED],
         "red_leaked": c[EventKind.LEAKED],
@@ -92,7 +88,6 @@ def summarize(game: Game) -> dict[str, float | int | str]:
         "purges": c[EventKind.PURGE],
         "toggles": c[EventKind.TOGGLE],
         "delivery_rate": delivered / valid_spawned if valid_spawned else 0.0,
-        "yellow_on_time_rate": c[EventKind.PRIORITY_ON_TIME] / yellow_done if yellow_done else 0.0,
         "red_block_rate": (c[EventKind.QUARANTINED] + c[EventKind.PURGED]) / red_resolved
         if red_resolved
         else 0.0,

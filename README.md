@@ -1,12 +1,11 @@
 # Packet Router: Cyber Defense
 
-RLOC 2026/2027 project. A grid-based network-defense arcade game: green, yellow and red data packets flow from entry nodes through routers to servers.
+RLOC 2026/2027 project. A grid-based network-defense arcade game: green and red data packets flow from entry nodes through routers to servers.
 The player points router gates to balance the load across servers, and fires firewall purges to destroy malicious packets.
 
 | Packet | Shape | Goal |
 |---|---|---|
 | Normal | green square | Deliver to any working server (+1) |
-| Priority | yellow diamond | Deliver within 6 s of spawning (+3, late +1) |
 | Malicious (DDoS) | red triangle | Keep away from servers: quarantine or purge (+1). Each one that gets through costs −5 and 1 integrity |
 
 Each packet type has its own shape as well as its own colour, so the game stays playable with colour blindness.
@@ -60,7 +59,7 @@ The number keys are read by physical position, so they also work on AZERTY keybo
 
 **Human baseline.** `uv run play.py --baseline --player NAME` plays under the agents' evaluation conditions: seeds 0, 1, 2, … in order (or from `--seed`), speed locked at ×1, and no actions while paused (the agent gets no thinking time either). Every game, including one abandoned before the end, is appended to `results/human_scores.csv` with the headless statistics plus the player, the actions per second and the share of time routers were hot. Each team member plays 5 games.
 
-On-screen cues: hovering a router previews both clicks (blue halo: where the gate would point next; violet halo: the purge zone, with the red packets it would destroy and the routers it would heat). A ring around each yellow packet shows the time left before its deadline. Each DDoS burst is announced on its entry 3 s ahead (`ddos_warning_ticks` in `config.py`). Each wave ends with a 3 s breather without new traffic, and a banner previews the next wave.
+On-screen cues: hovering a router previews both clicks (blue halo: where the gate would point next; violet halo: the purge zone, with the red packets it would destroy and the routers it would heat). Each DDoS burst is announced on its entry 3 s ahead (`ddos_warning_ticks` in `config.py`). Each wave ends with a 3 s breather without new traffic, and a banner previews the next wave.
 
 Sound effects are synthesised in code when the game starts (`render/audio.py`), so there are no audio files. Without an audio device the game runs silently.
 

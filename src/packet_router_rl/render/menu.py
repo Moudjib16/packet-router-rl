@@ -174,7 +174,7 @@ class MenuView:
         surface.blit(tagline, (x, 256))
 
         lx = x
-        for kind, text in ((PacketKind.NORMAL, "Deliver"), (PacketKind.PRIORITY, "Deliver fast"), (PacketKind.MALICIOUS, "Block")):
+        for kind, text in ((PacketKind.NORMAL, "Deliver"), (PacketKind.MALICIOUS, "Block")):
             shapes.packet(surface, kind, (lx + 7, 304), 13)
             label = self.fonts.text(text, 13, TEXT_DIM)
             surface.blit(label, label.get_rect(midleft=(lx + 20, 304)))

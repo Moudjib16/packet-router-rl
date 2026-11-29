@@ -5,7 +5,7 @@ from __future__ import annotations
 from packet_router_rl.game import Game, GameConfig, Packet, PacketKind, SpawnSchedule
 from packet_router_rl.game import topology as topo
 
-G, Y, R = PacketKind.NORMAL, PacketKind.PRIORITY, PacketKind.MALICIOUS
+G, R = PacketKind.NORMAL, PacketKind.MALICIOUS
 ROUTER = {name: i for i, name in enumerate(topo.ROUTERS)}
 SERVER = {name: i for i, name in enumerate(topo.SERVERS)}
 

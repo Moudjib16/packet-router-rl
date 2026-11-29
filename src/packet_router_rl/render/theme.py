@@ -24,7 +24,7 @@ LINK_ENTRY: Color = (44, 74, 104)
 CELL: Color = (24, 31, 48)
 CELL_EDGE: Color = (37, 47, 70)
 
-# Interface states. The packet colours (green, yellow, red) are kept for
+# Interface states. The packet colours (green, red) are kept for
 # packets only, so a coloured border never reads as a kind of traffic:
 #   normal state -> quiet text colours, nothing lights up
 #   positive outcome, prompts -> ACCENT
@@ -37,12 +37,10 @@ DANGER: Color = (239, 68, 68)
 
 PACKET_COLORS: dict[PacketKind, Color] = {
     PacketKind.NORMAL: (74, 222, 128),  # green
-    PacketKind.PRIORITY: (250, 204, 21),  # yellow
     PacketKind.MALICIOUS: (248, 72, 94),  # red
 }
 PACKET_NAMES: dict[PacketKind, str] = {
     PacketKind.NORMAL: "Normal",
-    PacketKind.PRIORITY: "Priority",
     PacketKind.MALICIOUS: "Malicious",
 }
 

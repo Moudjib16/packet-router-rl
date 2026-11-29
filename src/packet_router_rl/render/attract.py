@@ -17,8 +17,8 @@ DEMO_CONFIG = GameConfig(
     integrity=1_000_000,  # never ends early
     spawn_rate_first=0.09,
     spawn_rate_last=0.09,
-    mix_first=(0.75, 0.17, 0.08),
-    mix_last=(0.75, 0.17, 0.08),
+    red_share_first=0.08,
+    red_share_last=0.08,
     ddos_first_wave=GameConfig().n_waves + 1,  # no bursts
 )
 

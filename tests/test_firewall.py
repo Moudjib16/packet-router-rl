@@ -1,6 +1,6 @@
 import pytest
 
-from helpers import G, R, ROUTER, Y, game_with, link, packet, run
+from helpers import G, R, ROUTER, game_with, link, packet, run
 from packet_router_rl.game import Action, EventKind, GameConfig
 
 
@@ -10,7 +10,7 @@ def test_purge_destroys_red_packets_in_the_router_and_its_input_links():
     r4.slot = packet(R)
     from_r1 = link(game, "R1", "R4")
     from_r3 = link(game, "R3", "R4")
-    keep = [packet(G), packet(Y)]
+    keep = [packet(G), packet(G)]
     from_r1.cells[:] = [packet(R), keep[0], packet(R), None]
     from_r3.cells[:] = [None, packet(R), None, keep[1]]
     elsewhere = [packet(R), packet(R)]

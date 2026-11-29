@@ -9,12 +9,11 @@ from typing import Iterator
 
 class PacketKind(IntEnum):
     NORMAL = 0  # green square: deliver to any working server
-    PRIORITY = 1  # yellow diamond: deliver before the deadline
-    MALICIOUS = 2  # red triangle: keep away from servers
+    MALICIOUS = 1  # red triangle: keep away from servers
 
     @property
     def is_valid(self) -> bool:
-        """Green and yellow packets are valid traffic; red is malicious."""
+        """Green packets are valid traffic; red is malicious."""
         return self is not PacketKind.MALICIOUS
 
 
