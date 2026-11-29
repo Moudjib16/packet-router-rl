@@ -13,6 +13,8 @@ wheels/
 logs/*
 !logs/.gitkeep
 models/checkpoints/
+models/*/
+!models/.gitkeep
 *.ckpt
 
 # Notebooks / editors / OS
