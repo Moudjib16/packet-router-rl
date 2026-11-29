@@ -69,10 +69,10 @@ play.py                         human play (interactive mode)
 src/packet_router_rl/
   game/                         rules engine, no pygame (headless mode)
     config.py                   every tunable number of the game
-    topology.py                 the fixed network: 3 entries, 6 routers, 3 servers + quarantine, 18 links
+    topology.py                 the fixed network: 3 entries, 6 routers, 3 servers + quarantine, 17 links
     spawner.py                  seeded wave traffic and DDoS bursts
     engine.py                   Game: reset / select / toggle / purge / step
-    actions.py                  the 22 discrete actions shared by human play and the agent, and their mask
+    actions.py                  the 21 discrete actions shared by human play and the agent, and their mask
     entities.py, events.py      packets, links, routers, servers; scored events
     headless.py                 play many games without a window
   render/                       pygame view (layout, theme, shapes, renderer, menus, sound, window)

@@ -274,15 +274,14 @@ def test_red_packet_at_a_crashed_server_still_leaks():
 # ------------------------------------------------------------- quarantine
 def test_quarantine_stores_red_and_loses_valid_packets():
     game = game_with()
-    q_links = [link(game, r, "Q") for r in ("R4", "R5", "R6")]
+    q_links = [link(game, r, "Q") for r in ("R4", "R6")]
     q_links[0].cells[-1] = packet(R)
     q_links[1].cells[-1] = packet(G)
-    q_links[2].cells[-1] = packet(Y)
     game.step()
     assert len(game.quarantine.buffer) == 1
     assert game.counts[EventKind.QUARANTINED] == 1
-    assert game.losses[LossReason.SENT_TO_QUARANTINE] == 2
-    assert game.score == 1 - 2
+    assert game.losses[LossReason.SENT_TO_QUARANTINE] == 1
+    assert game.score == 1 - 1
 
 
 def test_quarantine_destroys_one_packet_every_10_ticks():
@@ -299,7 +298,7 @@ def test_quarantine_destroys_one_packet_every_10_ticks():
 def test_full_quarantine_is_breached():
     game = game_with()
     game.quarantine.buffer.extend(packet(R) for _ in range(6))
-    link(game, "R5", "Q").cells[-1] = packet(R)
+    link(game, "R6", "Q").cells[-1] = packet(R)
     game.step()
     assert game.counts[EventKind.LEAKED] == 1
     assert game.integrity == 9

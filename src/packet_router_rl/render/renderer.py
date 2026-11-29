@@ -343,7 +343,7 @@ class Renderer:
         if wave == 0:
             sub = "Route green and yellow to servers, keep red away"
         elif wave == first_red:
-            sub = "Malicious packets appear: send them to Q or purge them"
+            sub = "Malicious packets appear: steer them to R4 or R6 and on to Q, or purge them"
         elif wave == cfg.ddos_first_wave - 1:
             sub = "DDoS bursts start: 8 red packets in a row"
         elif wave == cfg.n_waves - 1:
@@ -1103,7 +1103,7 @@ class Renderer:
             ("Purge", "Right-click a router: destroys red packets inside it and on the links into it. Hover to preview."),
             ("Heat", f"A purge heats the neighbouring routers: while hot they run at half speed. Recharge: {cfg.purge_cooldown * cfg.tick_seconds:g} s."),
             ("DDoS", f"From wave {cfg.ddos_first_wave}, bursts of red hit one entry. Its box warns you {cfg.ddos_warning_ticks * cfg.tick_seconds:g} s ahead."),
-            ("Quarantine", f"Q holds {cfg.quarantine_capacity} red packets and destroys one every {cfg.quarantine_destroy_ticks * cfg.tick_seconds:g} s. When full, red breaks through."),
+            ("Quarantine", f"Only R4 and R6 lead to Q. It holds {cfg.quarantine_capacity} red packets; when full, red breaks through."),
             ("Goal", f"Survive {cfg.n_waves} waves. Every red packet that gets through costs 1 integrity; at 0 the network is lost."),
         ]
         for head, text in rules:

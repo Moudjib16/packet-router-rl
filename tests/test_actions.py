@@ -1,4 +1,4 @@
-"""Direct gate selection and the shared 22-action table."""
+"""Direct gate selection and the shared 21-action table."""
 
 import pytest
 
@@ -33,17 +33,17 @@ def test_select_points_a_gate_in_one_action():
 
 
 def test_action_table_covers_every_output_and_purge_once():
-    assert N_ACTIONS == 22 and ACTIONS[NOOP] is None
+    assert N_ACTIONS == 21 and ACTIONS[NOOP] is None
     selects = [a for a in ACTIONS[1:] if a.kind is ActionKind.SELECT]
     purges = [a for a in ACTIONS[1:] if a.kind is ActionKind.PURGE]
-    assert len(selects) == sum(len(o) for o in topo.GATE_OUTPUTS.values()) == 15
+    assert len(selects) == sum(len(o) for o in topo.GATE_OUTPUTS.values()) == 14
     assert sorted(a.router for a in purges) == list(range(6))
     assert {(topo.ROUTERS[a.router], topo.GATE_OUTPUTS[topo.ROUTERS[a.router]][a.output]) for a in selects} == {
         (r, t) for r, outs in topo.GATE_OUTPUTS.items() for t in outs
     }
     for i, action in enumerate(ACTIONS[1:], start=1):
         assert action_index(action) == i
-    assert describe(0) == "no-op" and describe(9) == "R4 -> Q" and describe(21) == "purge R6"
+    assert describe(0) == "no-op" and describe(9) == "R4 -> Q" and describe(20) == "purge R6"
 
 
 def test_mask_hides_current_outputs_and_recharging_purges():
@@ -58,5 +58,5 @@ def test_mask_hides_current_outputs_and_recharging_purges():
     assert apply_index(game, purge_r2)
     assert not valid_actions(game)[purge_r2]
     assert not apply_index(game, NOOP)
-    to_q = action_index(Action.select(ROUTER["R5"], 2))
+    to_q = action_index(Action.select(ROUTER["R6"], 2))
     assert apply_index(game, to_q) and not valid_actions(game)[to_q]

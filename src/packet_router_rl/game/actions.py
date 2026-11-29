@@ -1,11 +1,11 @@
 """The discrete action set, shared by human play and the RL environment.
 
-22 actions, so that every decision costs exactly one action:
+21 actions, so that every decision costs exactly one action:
 
     0        do nothing
-    1..15    point a router's gate straight at one of its outputs
-             (R1, R2, R3: 2 outputs each; R4, R5, R6: 3 outputs each)
-    16..21   purge at R1..R6
+    1..14    point a router's gate straight at one of its outputs
+             (R1, R2, R3 and R5: 2 outputs each; R4 and R6: 3 outputs each)
+    15..20   purge at R1..R6
 
 The environment exposes ``Discrete(N_ACTIONS)`` and ``valid_actions(game)`` as its
 action mask; ``play.py`` maps mouse clicks to the same actions.

@@ -4,9 +4,9 @@ from packet_router_rl.game import topology as topo
 from packet_router_rl.game.config import GameConfig
 
 
-def test_network_has_18_unique_links():
-    assert len(topo.LINKS) == 18
-    assert len(set(topo.LINKS)) == 18
+def test_network_has_17_unique_links():
+    assert len(topo.LINKS) == 17
+    assert len(set(topo.LINKS)) == 17
 
 
 def test_gate_outputs_match_spec():
@@ -15,7 +15,7 @@ def test_gate_outputs_match_spec():
         "R2": ("R5", "R6"),
         "R3": ("R6", "R4"),
         "R4": ("S1", "S2", "Q"),
-        "R5": ("S2", "S3", "Q"),
+        "R5": ("S2", "S3"),
         "R6": ("S3", "S1", "Q"),
     }
 
@@ -30,7 +30,13 @@ def test_link_index_tables_are_consistent():
         assert [topo.LINKS[i] for i in outputs] == [(router, o) for o in topo.GATE_OUTPUTS[router]]
     assert {topo.LINKS[i][0] for i in topo.ROUTER_INPUT_LINKS["R4"]} == {"R1", "R3"}
     assert topo.ROUTER_INPUT_LINKS["R1"] == (topo.ENTRY_LINK["E1"],)
-    assert {topo.LINKS[i][0] for i in topo.SINK_INPUT_LINKS["Q"]} == {"R4", "R5", "R6"}
+    assert {topo.LINKS[i][0] for i in topo.SINK_INPUT_LINKS["Q"]} == {"R4", "R6"}
+
+
+def test_red_from_every_entry_can_reach_q_only_through_r4_or_r6():
+    assert "Q" not in topo.GATE_OUTPUTS["R5"]
+    for layer1 in topo.LAYER1:  # each layer-1 router can steer to a router with a Q output
+        assert {"R4", "R6"} & set(topo.GATE_OUTPUTS[layer1])
 
 
 def test_neighbours_are_linked_routers():

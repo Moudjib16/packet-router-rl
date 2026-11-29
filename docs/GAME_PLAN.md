@@ -21,7 +21,7 @@ The engine never imports pygame. It runs tick by tick and returns a list of even
 ```
 src/packet_router_rl/game/
   config.py      every tunable number (GameConfig + ScoreTable dataclasses)
-  topology.py    fixed network: entries, routers, sinks, 18 links, gate outputs, neighbours
+  topology.py    fixed network: entries, routers, sinks, 17 links, gate outputs, neighbours
   entities.py    Packet, Link, Router, Server, Quarantine
   events.py      EventKind, LossReason, Event
   spawner.py     waves, packet mix, DDoS bursts → per-tick spawn schedule
@@ -80,7 +80,7 @@ Each task ends with passing tests and one commit.
 | # | Task | Done when | 
 |---|---|---|
 | T0 | This plan | Committed |
-| T1 | `config.py` + `topology.py` | 18 links of 4 cells; every entry can reach S1, S2, S3 and Q; tests pass |
+| T1 | `config.py` + `topology.py` | Links of 4 cells (18 at first, 17 since R5 lost its Q output); every entry can reach S1, S2, S3 and Q; tests pass |
 | T2 | `spawner.py` | Same seed ⇒ same schedule; wave mix matches 85/15/0 → 50/15/35; bursts only from wave 4; tests pass |
 | T3 | `entities.py`, `events.py`, `engine.py`: movement, routers, gates, servers, **server overheat**, Q, score, integrity, win/loss | Rule tests for each mechanic; a packet-conservation test (every spawned packet is in flight or has exactly one outcome) |
 | T4 | **Thermal firewall**: purge, heat, hot routers, cooldown, action mask | Purge / heat / cooldown tests pass |
@@ -167,7 +167,19 @@ At first a gate could only be toggled to its next output, so sending a red packe
 | Toggle (before) | 2.4 → 7.9 | 9.4 | 7.1 | 5.3 |
 | Direct selection (now) | 1.6 → 5.3 | 9.4 | 9.0 | 7.0 |
 
-The action space grows from 13 to 22 (`game/actions.py`): no-op, 15 gate selections (3 layer-1 routers x 2 outputs, 3 layer-2 routers x 3 outputs) and 6 purges. Selecting the output a gate already points at is masked out like a recharging purge.
+The action space grew from 13 to 22 (`game/actions.py`): no-op, 15 gate selections (3 layer-1 routers x 2 outputs, 3 layer-2 routers x 3 outputs) and 6 purges; the layer-2 change below brings it to 21. Selecting the output a gate already points at is masked out like a recharging purge.
+
+### Layer 2: only R4 and R6 reach Q
+
+With Q behind every layer-2 router, layer-1 gates made no difference: a scripted player did as well with them frozen (wave 9.4) as with them steered (9.2). R5 lost its quarantine output, so red packets reach Q only through R4 or R6 and layer-1 routers decide which ones can. Same decision logic with direct selection, 30 seeds, mean wave reached:
+
+| Layout | Layer 1 steered | Layer 1 frozen | One action per 2 ticks, steered |
+|---|---|---|---|
+| Q from R4, R5, R6 (before) | 9.2 | 9.4 | 6.6 |
+| Q from R4 and R6 (now) | 9.1 | 6.9 | 6.8 |
+| Q from R5 only (rejected) | 9.1 | 5.7 | 6.2 |
+
+Layer 1 is now worth about two waves, the ceiling for good play is unchanged, and the agent's budget is not hurt. Funnelling all red traffic through R5 made layer 1 matter even more but turned R5 into a bottleneck. The network now has 17 links and the action space 21 actions (no-op, 14 gate selections, 6 purges).
 
 ### Known limits (for the report)
 
@@ -176,6 +188,6 @@ The action space grows from 13 to 22 (`game/actions.py`): no-op, 15 gate selecti
 
 ## 5. Later phases (not part of this one)
 
-1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(22)` action from `game/actions.py` = no-op + 15 gate selections + 6 purges, with `valid_actions()` as the action mask, reward).
+1. `env/`: Gymnasium environment around `Game` (observation, `Discrete(21)` action from `game/actions.py` = no-op + 14 gate selections + 6 purges, with `valid_actions()` as the action mask, reward).
 2. `agents/`: rule-based agent; `models/`: custom policy network for MaskablePPO.
 3. `train.py`, `test.py`, `observe.py`, `evaluate.ipynb`.

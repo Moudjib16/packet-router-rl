@@ -6,8 +6,12 @@
       E3 ──────►   R3  ──┘   └──►   R6  ──┘   ├──►  S3  slow
                                               └──►  Q   quarantine
 
+Only R4 and R6 have a quarantine output; R5 is the clean lane to S2 and S3.
+Layer-1 gates therefore decide which red packets can reach Q at all (with Q
+behind every layer-2 router, layer 1 made no difference to the outcome).
+
 Nodes are named by short strings ("E1", "R4", "Q", ...). Links are numbered
-0..17 in the order of ``LINKS``: the 3 entry links first, then each router's
+0..16 in the order of ``LINKS``: the 3 entry links first, then each router's
 outputs in gate order. The engine works with these indices.
 """
 
@@ -33,7 +37,7 @@ GATE_OUTPUTS: dict[str, tuple[str, ...]] = {
     "R2": ("R5", "R6"),
     "R3": ("R6", "R4"),
     "R4": ("S1", "S2", QUARANTINE),
-    "R5": ("S2", "S3", QUARANTINE),
+    "R5": ("S2", "S3"),  # no quarantine output
     "R6": ("S3", "S1", QUARANTINE),
 }
 
