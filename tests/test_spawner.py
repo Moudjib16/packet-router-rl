@@ -43,8 +43,19 @@ def test_first_wave_mix_and_rate():
     assert shares[PacketKind.MALICIOUS] == 0.0
     assert shares[PacketKind.NORMAL] == pytest.approx(0.85, abs=0.03)
     assert shares[PacketKind.PRIORITY] == pytest.approx(0.15, abs=0.03)
-    expected = 30 * CFG.wave_ticks * 3 * CFG.spawn_rate(0)
+    expected = 30 * (CFG.wave_ticks - CFG.wave_rest_ticks) * 3 * CFG.spawn_rate(0)
     assert total == pytest.approx(expected, rel=0.08)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_nothing_spawns_during_the_breather_at_the_end_of_each_wave(seed):
+    schedule = build_schedule(CFG, seed)
+    for tick in range(CFG.total_ticks):
+        if CFG.in_rest(tick):
+            assert schedule.at(tick) == ()
+    for burst in schedule.bursts:
+        assert not any(CFG.in_rest(t) for t in range(burst.start, burst.end))
+    assert CFG.in_rest(299) and CFG.in_rest(270) and not CFG.in_rest(269) and not CFG.in_rest(300)
 
 
 def test_last_wave_mix():

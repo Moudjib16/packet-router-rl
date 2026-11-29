@@ -177,6 +177,15 @@ class Renderer:
                 self._warned.add((burst.start, burst.entry))
                 self._effects.append(_Effect("flash", topo.ENTRIES[burst.entry], DANGER, now, 0.6))
                 self._sound("ddos_warning", now)
+        cfg = game.config
+        if (
+            not game.done
+            and game.tick < cfg.total_ticks
+            and cfg.in_rest(game.tick)
+            and not cfg.in_rest(game.tick - 1)
+            and game.wave < cfg.n_waves - 1
+        ):
+            self._banner = (f"WAVE {game.wave + 1} CLEARED", self._next_wave_preview(game.wave + 1), TEXT, now)
         if game.flushing and self._banner_flush is False:
             self._banner_flush = True
             self._banner = ("FINAL FLUSH", "No new traffic: clear the red packets still in the network", TEXT, now)
@@ -230,6 +239,16 @@ class Renderer:
                 )
             )
         del self._particles[:-MAX_PARTICLES]
+
+    def _next_wave_preview(self, wave: int) -> str:
+        """One line about 0-based ``wave``: traffic, red share and DDoS bursts."""
+        cfg = self.game.config
+        per_second = len(topo.ENTRIES) * cfg.spawn_rate(wave) / cfg.tick_seconds
+        text = f"Next: {per_second:.1f} packets/s, {100 * cfg.mix(wave)[2]:.0f}% red"
+        bursts = cfg.ddos_bursts(wave)
+        if bursts:
+            text += f", {bursts} DDoS burst{'s' if bursts > 1 else ''}"
+        return text
 
     def _sound(self, name: str, now: float) -> None:
         if self.sfx is not None:
@@ -860,6 +879,10 @@ class Renderer:
         surface.blit(of, (wave_x + wave.get_width() + 6, 15))
         bar = pygame.Rect(wave_x, 42, 300, 6)
         shapes.rounded_rect(surface, bar, CELL, 3)
+        rest = bar.copy()  # the breather at the end of the wave
+        rest.width = round(bar.width * cfg.wave_rest_ticks / cfg.wave_ticks)
+        rest.right = bar.right
+        shapes.rounded_rect(surface, rest, lerp_color(CELL, OK, 0.35), 3)
         progress = bar.copy()
         progress.width = max(3, int(bar.width * game.wave_tick / cfg.wave_ticks))
         shapes.rounded_rect(surface, progress, ACCENT, 3)

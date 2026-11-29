@@ -58,7 +58,7 @@ The game opens on a title screen (Play, How to play, Settings, Quit) with a live
 
 The number keys are read by physical position, so they also work on AZERTY keyboards.
 
-On-screen cues: hovering a router previews both clicks (blue halo: where the gate would point next; violet halo: the purge zone, with the red packets it would destroy and the routers it would heat). A ring around each yellow packet shows the time left before its deadline. Each DDoS burst is announced on its entry 3 s ahead (`ddos_warning_ticks` in `config.py`).
+On-screen cues: hovering a router previews both clicks (blue halo: where the gate would point next; violet halo: the purge zone, with the red packets it would destroy and the routers it would heat). A ring around each yellow packet shows the time left before its deadline. Each DDoS burst is announced on its entry 3 s ahead (`ddos_warning_ticks` in `config.py`). Each wave ends with a 3 s breather without new traffic, and a banner previews the next wave.
 
 Sound effects are synthesised in code when the game starts (`render/audio.py`), so there are no audio files. Without an audio device the game runs silently.
 

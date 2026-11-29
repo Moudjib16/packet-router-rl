@@ -74,7 +74,8 @@ def build_schedule(config: GameConfig, seed: int | None) -> SpawnSchedule:
     yellow_cut = green_cut + mixes[:, 1:2]
 
     kinds = np.full((n_ticks, n_entries), -1, dtype=np.int8)
-    spawned = u_spawn < rate[:, None]
+    resting = np.arange(n_ticks) % config.wave_ticks >= config.wave_ticks - config.wave_rest_ticks
+    spawned = (u_spawn < rate[:, None]) & ~resting[:, None]
     kinds[spawned] = np.where(
         u_kind < green_cut,
         PacketKind.NORMAL,
@@ -102,7 +103,7 @@ def _draw_bursts(config: GameConfig, rng: np.random.Generator) -> list[Burst]:
         # Different entries while possible, so bursts in a wave never merge.
         entries = rng.choice(n_entries, size=n, replace=n > n_entries)
         first = wave * config.wave_ticks
-        last = max(first, (wave + 1) * config.wave_ticks - length)
+        last = max(first, (wave + 1) * config.wave_ticks - config.wave_rest_ticks - length)
         starts = rng.integers(first, last + 1, size=n)
         bursts.extend(
             Burst(wave=wave, entry=int(e), start=int(s), length=length)

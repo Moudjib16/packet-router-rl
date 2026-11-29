@@ -100,7 +100,7 @@ def test_backlog_limit_zero_means_red_at_a_full_entry_leaks_at_once():
 
 def _short(**kw) -> GameConfig:
     """A one-wave game, to reach the end quickly."""
-    return GameConfig(n_waves=1, wave_ticks=20, ddos_first_wave=2, **kw)
+    return GameConfig(n_waves=1, wave_ticks=20, wave_rest_ticks=0, ddos_first_wave=2, **kw)
 
 
 def test_final_flush_waits_for_red_packets_still_in_the_network():
@@ -325,7 +325,7 @@ def test_game_is_lost_when_integrity_reaches_zero():
 
 
 def test_game_is_won_after_the_last_wave():
-    config = GameConfig(n_waves=2, wave_ticks=20)
+    config = GameConfig(n_waves=2, wave_ticks=20, wave_rest_ticks=0)
     game = game_with(config=config)
     run(game, 39)
     assert game.outcome is Outcome.RUNNING

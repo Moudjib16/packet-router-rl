@@ -210,6 +210,10 @@ After the layout and firewall changes, crashes never changed the outcome: integr
 
 Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of valid packets delivered, the same wave with the agent's action budget), while the fastest-server plan now loses about half a wave and 5 integrity to crashes.
 
+### Pacing: a breather at the end of each wave
+
+Pressure used to rise without a break for five minutes. Now nothing spawns in the last 3 s of each wave (`wave_rest_ticks = 30`; DDoS bursts end before it), so the network drains and the pressure rises in steps: wave, rest, harder wave. When the rest starts, a banner announces the cleared wave and previews the next one (packets per second, red share, DDoS bursts), so a new threat is never a surprise. Each wave now carries 10% fewer packets: the scripted player reaches wave 8.6 instead of 8.4 (6.9 instead of 6.8 with one action per 2 ticks).
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.

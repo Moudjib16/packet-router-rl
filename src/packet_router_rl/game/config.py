@@ -29,6 +29,9 @@ class GameConfig:
     tick_seconds: float = 0.1  # on-screen duration of one tick
     n_waves: int = 10
     wave_ticks: int = 300
+    # Breather: nothing spawns in the last ticks of each wave, so pressure
+    # rises in steps (wave, short rest, harder wave) rather than one long ramp.
+    wave_rest_ticks: int = 30
 
     # --- network ----------------------------------------------------------
     link_length: int = 4  # cells per link
@@ -114,6 +117,8 @@ class GameConfig:
             mix = getattr(self, name)
             if len(mix) != 3 or min(mix) < 0 or abs(sum(mix) - 1.0) > 1e-9:
                 raise ValueError(f"{name} must be 3 non-negative shares summing to 1")
+        if not 0 <= self.wave_rest_ticks < self.wave_ticks:
+            raise ValueError("wave_rest_ticks must be shorter than a wave")
         if self.ddos_first_wave < 1:
             raise ValueError("ddos_first_wave is 1-based and must be >= 1")
         if self.final_flush_ticks < 0:
@@ -127,6 +132,10 @@ class GameConfig:
     @property
     def total_ticks(self) -> int:
         return self.n_waves * self.wave_ticks
+
+    def in_rest(self, tick: int) -> bool:
+        """True during the breather at the end of a wave (no spawns)."""
+        return tick % self.wave_ticks >= self.wave_ticks - self.wave_rest_ticks
 
     def wave_of(self, tick: int) -> int:
         """0-based wave index of ``tick``."""
