@@ -31,10 +31,10 @@ uv sync
 | `uv run play.py` | Play the game yourself (interactive mode) |
 | `uv run python -m packet_router_rl.game.headless --policy random --episodes 10` | Play games without a window (headless mode) and print statistics |
 | `uv run pytest` | Run the test suite |
-| `uv run train.py` | Train the RL agent (headless) → `models/`, `logs/tensorboard/` *(not written yet)* |
-| `uv run tensorboard --logdir logs/tensorboard` | Watch training curves |
-| `uv run test.py` | Evaluate the RL vs rule-based agent → `results/evaluation.csv` *(not written yet)* |
-| `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl` or `rule`) *(not written yet)* |
+| `uv run train.py [--timesteps 2000000 --run smoke]` | Train the RL agent (headless) → `models/<run>/`, `logs/<run>/`, `logs/tensorboard/` |
+| `uv run tensorboard --logdir logs` | Watch training curves (SB3 curves and the total reward of every episode) |
+| `uv run test.py [--model models/best_model.zip --games 500]` | Evaluate the RL, rule-based and random agents on seeds 0–499 → `results/evaluation.csv`, `summary.csv`, `stats.csv` |
+| `uv run observe.py --agent rl --seed 0` | Watch one game played by an agent (`rl`, `rule` or `random`); Space pauses, Up / Down change speed, R replays the seed |
 | `uv run jupyter notebook evaluate.ipynb` | Plots and tables *(not written yet)* |
 
 ### Playing
