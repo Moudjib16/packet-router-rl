@@ -192,11 +192,11 @@ class Renderer:
         self._trauma = min(1.0, self._trauma + amount)
 
     def deny(self, router: int, now: float) -> None:
-        """Feedback for a purge that is still recharging."""
+        """Feedback for a purge refused because the router is still too hot."""
         name = topo.ROUTERS[router]
         left = self.game.purge_cooldown_left(router) * self.game.config.tick_seconds
         self._effects.append(_Effect("deny", name, DANGER, now, 0.35))
-        self._popups.append(_Popup(f"recharging {left:0.1f}s", TEXT_DIM, self._popup_anchor(name), now))
+        self._popups.append(_Popup(f"too hot, {left:0.1f}s", TEXT_DIM, self._popup_anchor(name), now))
         self._sound("deny", now)
 
     def _burst(
@@ -595,7 +595,8 @@ class Renderer:
             shapes.ring(surface, c, ring_r, FIREWALL, 2)
         else:
             shapes.ring(surface, c, ring_r, PANEL_HI, 2)
-            shapes.arc(surface, c, ring_r, lerp_color(PANEL_HI, FIREWALL, 0.55), 1 - left / cfg.purge_cooldown, 2)
+            longest = cfg.purge_cooldown + (cfg.heat_max - cfg.hot_threshold + 1) / max(1, cfg.heat_decay)
+            shapes.arc(surface, c, ring_r, lerp_color(PANEL_HI, FIREWALL, 0.55), 1 - left / longest, 2)
 
         # body, tinted by heat
         shapes.circle(surface, c, ROUTER_RADIUS, PANEL_HI)
@@ -990,7 +991,7 @@ class Renderer:
             heats = ", ".join(topo.NEIGHBOURS[router.name])
             purge = f"Right-click: purge {reds} red, heats {heats}"
         else:
-            purge = f"Right-click: purge (recharging {left * game.config.tick_seconds:0.1f}s)"
+            purge = f"Right-click: purge (too hot, ready in {left * game.config.tick_seconds:0.1f}s)"
         lines = [
             (f"{router.name}  →  {router.target}", TEXT, True),
             (f"Left-click: next output ({nxt}), or click any link", TEXT_DIM, False),
@@ -1101,7 +1102,7 @@ class Renderer:
             ("Gates", "Each router sends every packet the way its gate points. Click a link to route along it."),
             ("Overheat", f"A server whose buffer reaches {cfg.server_buffer}/{cfg.server_buffer} crashes for {cfg.crash_ticks * cfg.tick_seconds:g} s and loses everything. Spread the load."),
             ("Purge", "Right-click a router: destroys red packets inside it and on the links into it. Hover to preview."),
-            ("Heat", f"A purge heats the neighbouring routers: while hot they run at half speed. Recharge: {cfg.purge_cooldown * cfg.tick_seconds:g} s."),
+            ("Heat", "A purge heats the router and its neighbours. Hot routers run at half speed and cannot purge."),
             ("DDoS", f"From wave {cfg.ddos_first_wave}, bursts of red hit one entry. Its box warns you {cfg.ddos_warning_ticks * cfg.tick_seconds:g} s ahead."),
             ("Quarantine", f"Only R4 and R6 lead to Q. It holds {cfg.quarantine_capacity} red packets; when full, red breaks through."),
             ("Goal", f"Survive {cfg.n_waves} waves. Every red packet that gets through costs 1 integrity; at 0 the network is lost."),

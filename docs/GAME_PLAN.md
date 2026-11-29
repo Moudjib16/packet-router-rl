@@ -52,7 +52,7 @@ Everything in the project brief is implemented as written. These are the points 
 | Valid packet sent to Q | Lost at once, takes no Q slot | Q capacity is for red packets |
 | Red packet spawning on a full entry link | **Attack traffic retries**: it waits in a backlog at the entry and enters as soon as there is room (before new packets). The backlog holds at most **4** red packets (`entry_backlog_limit`); one more **overflows the entry and leaks** (−5, −1 integrity). A valid packet finding the entry full is lost (−1) | First version dropped red packets for free; the balance pass showed this made congestion a free weapon against DDoS (§4). Retrying also lets a burst crowd out real traffic, as a real DDoS does. The limit stops a jammed entry from holding attacks back forever |
 | DDoS burst timing | 1 red packet per tick for 8 ticks from one entry; 1 burst in wave 4 rising to 3 in wave 10 | "8 in a row" |
-| Purge with no red packet nearby | Allowed (costs heat and cooldown) | Keeps the action always valid when recharged |
+| Purge with no red packet nearby | Allowed (costs heat) | Keeps the action always valid when the router is cool |
 | Which routers are "neighbours"? | Routers joined by a link (R1 ↔ R4, R5 …) | Matches the network drawing |
 | Heat cap | 100 | Stops heat stacking forever |
 | Hot router | Forwards at most once every 2 ticks | "half speed" |
@@ -167,7 +167,7 @@ At first a gate could only be toggled to its next output, so sending a red packe
 | Toggle (before) | 2.4 → 7.9 | 9.4 | 7.1 | 5.3 |
 | Direct selection (now) | 1.6 → 5.3 | 9.4 | 9.0 | 7.0 |
 
-The action space grew from 13 to 22 (`game/actions.py`): no-op, 15 gate selections (3 layer-1 routers x 2 outputs, 3 layer-2 routers x 3 outputs) and 6 purges; the layer-2 change below brings it to 21. Selecting the output a gate already points at is masked out like a recharging purge.
+The action space grew from 13 to 22 (`game/actions.py`): no-op, 15 gate selections (3 layer-1 routers x 2 outputs, 3 layer-2 routers x 3 outputs) and 6 purges; the layer-2 change below brings it to 21. Selecting the output a gate already points at is masked out like a purge at a hot router.
 
 ### Layer 2: only R4 and R6 reach Q
 
@@ -180,6 +180,21 @@ With Q behind every layer-2 router, layer-1 gates made no difference: a scripted
 | Q from R5 only (rejected) | 9.1 | 5.7 | 6.2 |
 
 Layer 1 is now worth about two waves, the ceiling for good play is unchanged, and the agent's budget is not hurt. Funnelling all red traffic through R5 made layer 1 matter even more but turned R5 into a bottleneck. The network now has 17 links and the action space 21 actions (no-op, 14 gate selections, 6 purges).
+
+### Thermal firewall: heat is the resource
+
+First version: a purge heated the neighbouring routers (hot routers forward at half speed) and the purging router waited a fixed 40-tick cooldown. Heat barely mattered: with Q reachable from every layer-2 router, turning heat off left the scripted player at the same wave (9.2), while removing the cooldown won every game. The cooldown was the real resource and heat was decoration.
+
+Now a router may purge only **while it is not hot**, and a purge heats the router itself (+60) as well as its neighbours (+50); the fixed cooldown is gone (`purge_cooldown = 0`). A router can purge again about 3 s after its own purge, and a purge blocks its neighbours' purges for about 2 s. Same scripted player, current layout, 30 seeds, mean wave reached:
+
+| Firewall rule | Unlimited actions | 1 action per 2 ticks |
+|---|---|---|
+| 40-tick cooldown, neighbours heated (before) | 8.5 | 6.5 |
+| Heat only: self +60, neighbours +50 (now) | 8.4 | 6.8 |
+| Now, but neighbours not heated | 9.1 | 6.9 |
+| Now, but hot routers not slowed | 8.5 | 6.5 |
+
+Heat is now worth about 0.7 waves through the purges it blocks; the half-speed slowdown on its own matters little.
 
 ### Known limits (for the report)
 

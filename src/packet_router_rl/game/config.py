@@ -76,12 +76,15 @@ class GameConfig:
     final_flush_ticks: int = 150
 
     # --- thermal firewall -------------------------------------------------
+    # Heat is the purge's resource: a router may purge only while it is not
+    # hot, and a purge heats the router itself and its neighbours.
+    purge_self_heat: int = 60  # heat added to the purging router
     purge_heat: int = 50  # heat vented into each neighbouring router
     heat_decay: int = 1  # per tick
     hot_threshold: int = 30  # heat >= this: the router is hot
     heat_max: int = 100
     hot_forward_interval: int = 2  # a hot router forwards once every N ticks
-    purge_cooldown: int = 40
+    purge_cooldown: int = 0  # extra minimum ticks between two purges at one router (0: heat only)
 
     # --- integrity & score ------------------------------------------------
     integrity: int = 10

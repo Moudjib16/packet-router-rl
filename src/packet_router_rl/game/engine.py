@@ -199,11 +199,19 @@ class Game:
         return True
 
     def can_purge(self, router: int) -> bool:
-        return not self.done and self.tick >= self.routers[router].purge_ready_at
+        """A router can purge while it is not hot (and its cooldown, if any, is over)."""
+        r = self.routers[router]
+        return not self.done and self.tick >= r.purge_ready_at and r.heat < self.config.hot_threshold
 
     def purge_cooldown_left(self, router: int) -> int:
-        """Ticks until ``router`` can purge again (0 when ready)."""
-        return max(0, self.routers[router].purge_ready_at - self.tick)
+        """Ticks until ``router`` can purge again (0 when ready): until it has cooled
+        below the hot threshold, and until its cooldown (if any) is over."""
+        cfg = self.config
+        r = self.routers[router]
+        cooling = 0
+        if r.heat >= cfg.hot_threshold:
+            cooling = -(-(r.heat - cfg.hot_threshold + 1) // max(1, cfg.heat_decay))
+        return max(0, r.purge_ready_at - self.tick, cooling)
 
     def is_hot(self, router: int) -> bool:
         return self.routers[router].heat >= self.config.hot_threshold
@@ -211,8 +219,10 @@ class Game:
     def purge(self, router: int) -> bool:
         """Thermal firewall: destroy every red packet in ``router`` and on the links into it.
 
-        The purge vents heat into the neighbouring routers, which slows them down
-        while they are hot, and the router has to recharge before purging again.
+        Heat is the purge's resource. The purge heats the router itself, so it
+        cannot purge again until it cools down, and vents heat into its
+        neighbours, which then forward at half speed and cannot purge either
+        while hot. Purging twice in one area soon is therefore impossible.
         """
         if not self.can_purge(router):
             return False
@@ -228,6 +238,7 @@ class Game:
                 if packet is not None and packet.kind is PacketKind.MALICIOUS:
                     cells[c] = None
                     self._emit(EventKind.PURGED, r.name, packet)
+        r.heat = min(cfg.heat_max, r.heat + cfg.purge_self_heat)
         for n in _NEIGHBOURS[router]:
             neighbour = self.routers[n]
             neighbour.heat = min(cfg.heat_max, neighbour.heat + cfg.purge_heat)

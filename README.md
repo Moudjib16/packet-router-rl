@@ -13,7 +13,7 @@ Each packet type has its own shape as well as its own colour, so the game stays 
 
 Two original mechanics:
 - **Server overheat (buffer bloat):** a server whose buffer reaches 10/10 crashes for 5 s and loses its buffer, so always using the fastest server is a trap.
-- **Thermal firewall:** a purge destroys red packets in a router and on the links into it, but heats the neighbouring routers (hot routers run at half speed) and needs 4 s to recharge.
+- **Thermal firewall:** a purge destroys red packets in a router and on the links into it, but heats that router and its neighbours. Hot routers run at half speed and cannot purge until they cool down (about 3 s after a purge), so purging twice in one area soon is impossible.
 
 We train a **MaskablePPO** agent with a custom weight-sharing network and compare it to a rule-based agent.
 

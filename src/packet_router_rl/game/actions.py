@@ -56,7 +56,7 @@ def apply_index(game: Game, index: int) -> bool:
 
 def valid_actions(game: Game) -> list[bool]:
     """Action mask: no-op is always allowed; selecting the output a gate already
-    points at, or purging while recharging, is not."""
+    points at, or purging with a hot router, is not."""
     mask = [True]
     for action in ACTIONS[1:]:
         if game.done:
