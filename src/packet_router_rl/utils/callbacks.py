@@ -5,6 +5,10 @@ at each update). The assignment asks for the total (undiscounted) reward of
 every episode, so this callback writes one point per finished episode to
 TensorBoard, under ``episode/``, with a rolling mean over ``window`` episodes,
 and the same rows to ``episodes.csv`` for the notebook.
+
+With ``resume=True`` (``train.py --resume``) the CSV is appended to and the
+episode count and rolling window carry on from its last rows, so a run that
+is continued keeps one unbroken learning curve.
 """
 
 from __future__ import annotations
@@ -21,10 +25,11 @@ EPISODE_FIELDS = ("episode", "timesteps", "total_reward", "rolling_mean", "score
 
 
 class EpisodeLogger(BaseCallback):
-    def __init__(self, log_dir: Path, window: int = 100, verbose: int = 0) -> None:
+    def __init__(self, log_dir: Path, window: int = 100, resume: bool = False, verbose: int = 0) -> None:
         super().__init__(verbose)
         self.log_dir = Path(log_dir)
         self.window = window
+        self.resume = resume
         self._recent: deque[float] = deque(maxlen=window)
         self._episodes = 0
         self._writer: SummaryWriter | None = None
@@ -33,10 +38,18 @@ class EpisodeLogger(BaseCallback):
 
     def _on_training_start(self) -> None:
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        path = self.log_dir / "episodes.csv"
+        append = self.resume and path.exists() and path.stat().st_size > 0
+        if append:
+            with path.open(newline="", encoding="utf-8") as f:
+                previous = list(csv.DictReader(f))
+            self._episodes = int(previous[-1]["episode"]) if previous else 0
+            self._recent.extend(float(r["total_reward"]) for r in previous[-self.window:])
         self._writer = SummaryWriter(str(self.log_dir / "episodes"))
-        self._csv = (self.log_dir / "episodes.csv").open("w", newline="", encoding="utf-8")
+        self._csv = path.open("a" if append else "w", newline="", encoding="utf-8")
         self._rows = csv.DictWriter(self._csv, fieldnames=EPISODE_FIELDS)
-        self._rows.writeheader()
+        if not append:
+            self._rows.writeheader()
 
     def _on_step(self) -> bool:
         for info in self.locals.get("infos", []):
