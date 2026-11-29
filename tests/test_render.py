@@ -175,3 +175,14 @@ def test_hovering_a_link_draws_its_preview():
     canvas = pygame.Surface((WIDTH, HEIGHT))
     renderer.draw(canvas, 0.0, 1.0, hover_output=(3, 2))
     renderer.draw(canvas, 0.0, 1.1, hover_output=(3, 0))  # the current output
+
+
+def test_each_early_wave_teaches_one_new_idea():
+    renderer = Renderer(Game(seed=0))
+    lessons = renderer.lessons()
+    assert set(lessons) == {0, 1, 2, 3, 4, 9}
+    assert len(set(lessons.values())) == len(lessons)
+    assert "quarantine" in lessons[1] and "purge" in lessons[2] and "DDoS" in lessons[3] and "crashes" in lessons[4]
+    canvas = pygame.Surface((WIDTH, HEIGHT))
+    renderer.draw_help(canvas, quick=True)
+    renderer.draw_help(canvas)

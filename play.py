@@ -170,6 +170,7 @@ class PlaySession:
             menu.open(self.now)
         if screen == "help":
             self.renderer.help_prompt = PROMPT_BACK
+            self.renderer.quick_help = False
             self.seen_help = True
 
     def pop(self) -> None:
@@ -199,6 +200,7 @@ class PlaySession:
         if not self.seen_help:
             self.push("help")
             self.renderer.help_prompt = PROMPT_START
+            self.renderer.quick_help = True  # short version; each wave teaches the rest
         pygame.display.set_caption(f"{TITLE} (seed {self.game.seed})")
 
     # ------------------------------------------------------------------ input

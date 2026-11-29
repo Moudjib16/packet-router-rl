@@ -134,6 +134,7 @@ class Renderer:
         self.shake_strength = shake  # 0 turns screen shake off
         self.shake: tuple[int, int] = (0, 0)  # canvas offset to apply when presenting
         self.help_prompt = "Press Space or click to play"
+        self.quick_help = False  # show the short quick-start panel instead of all the rules
         self.end_hint = "R: replay this seed     N: new game     Esc: quit"
         self._rng = random.Random(0)  # visual effects only, never the game
         self.fonts = Fonts()
@@ -151,7 +152,7 @@ class Renderer:
         self._popups: list[_Popup] = []
         self._effects: list[_Effect] = []
         self._seen: set[int] = set()
-        self._banner: tuple[str, str, Color, float] | None = None
+        self._banner: tuple[str, str, Color, float, float] | None = None  # title, sub, colour, start, duration
         self._leak_t0 = -1e9
         self._started_wave = -1
         self._ended = game.done
@@ -185,10 +186,10 @@ class Renderer:
             and not cfg.in_rest(game.tick - 1)
             and game.wave < cfg.n_waves - 1
         ):
-            self._banner = (f"WAVE {game.wave + 1} CLEARED", self._next_wave_preview(game.wave + 1), TEXT, now)
+            self._banner = (f"WAVE {game.wave + 1} CLEARED", self._next_wave_preview(game.wave + 1), TEXT, now, 2.4)
         if game.flushing and self._banner_flush is False:
             self._banner_flush = True
-            self._banner = ("FINAL FLUSH", "No new traffic: clear the red packets still in the network", TEXT, now)
+            self._banner = ("FINAL FLUSH", "No new traffic: clear the red packets still in the network", TEXT, now, 3.0)
         if self.game.done and not self._ended:
             self._ended = True
             won = self.game.outcome is Outcome.WON
@@ -357,17 +358,25 @@ class Renderer:
         if wave == self._started_wave:
             return
         self._started_wave = wave
-        sub = ""
-        first_red = next((w for w in range(cfg.n_waves) if cfg.mix(w)[2] > 0), -1)
-        if wave == 0:
-            sub = "Route green and yellow to servers, keep red away"
-        elif wave == first_red:
-            sub = "Malicious packets appear: steer them to R4 or R6 and on to Q, or purge them"
-        elif wave == cfg.ddos_first_wave - 1:
-            sub = "DDoS bursts start: 8 red packets in a row"
-        elif wave == cfg.n_waves - 1:
-            sub = "Final wave"
-        self._banner = (f"WAVE {wave + 1}", sub, TEXT, now)
+        lesson = self.lessons().get(wave)
+        # A wave that teaches something new keeps its banner up longer.
+        self._banner = (f"WAVE {wave + 1}", lesson or "", TEXT, now, 4.5 if lesson else 2.4)
+
+    def lessons(self) -> dict[int, str]:
+        """One new idea per wave (0-based wave -> banner line), so the rules are
+        learned in play rather than all at once on the help screen."""
+        cfg = self.game.config
+        first_red = next((w for w in range(cfg.n_waves) if cfg.mix(w)[2] > 0), 1)
+        ddos = cfg.ddos_first_wave - 1
+        lessons = {
+            0: "Click a link to route a router's packets along it. Spread them over the servers",
+            first_red: "Red packets appear: steer them through R4 or R6 into quarantine (Q)",
+            first_red + 1: "Q fills up: right-click a router to purge the red around it. Purging heats it up",
+            ddos + 1: "Traffic is rising: a server that fills up crashes and costs 1 integrity",
+            ddos: "DDoS bursts begin: 8 red packets in a row from one entry. Watch the warnings",
+            cfg.n_waves - 1: "Final wave",
+        }
+        return {w: text for w, text in lessons.items() if 0 <= w < cfg.n_waves}
 
     # --------------------------------------------------------------------- draw
     def draw(
@@ -397,7 +406,7 @@ class Renderer:
         if self.game.done:
             self._draw_end(surface)
         elif show_help:
-            self._draw_help(surface)
+            self.draw_help(surface, quick=self.quick_help)
         elif hover is not None:
             self._draw_tooltip(surface, self.game.routers[hover])
         elif hover_output is not None:
@@ -846,9 +855,8 @@ class Renderer:
     def _draw_banner(self, surface, now: float) -> None:
         if self._banner is None:
             return
-        title, sub, color, t0 = self._banner
+        title, sub, color, t0, duration = self._banner
         t = now - t0
-        duration = 2.4
         if t > duration:
             self._banner = None
             return
@@ -1087,23 +1095,15 @@ class Renderer:
         hint = self.fonts.text(self.end_hint, 13, TEXT_FAINT)
         surface.blit(hint, hint.get_rect(center=(box.centerx, box.bottom - 30)))
 
-    def draw_help(self, surface) -> None:
-        """The how-to-play panel, over whatever is on ``surface``."""
-        self._draw_help(surface)
+    def draw_help(self, surface, quick: bool = False) -> None:
+        """The how-to-play panel (``quick``: the short version shown before a first game)."""
+        if quick:
+            self._draw_quick_start(surface)
+        else:
+            self._draw_help(surface)
 
-    def _draw_help(self, surface) -> None:
-        box = self._overlay_panel(surface, 780, 530)
+    def _draw_packet_goals(self, surface, box: pygame.Rect, y: int) -> int:
         cfg = self.game.config
-        t = self.fonts.text("Defend the network", 28, TEXT, bold=True)
-        surface.blit(t, (box.left + 40, box.top + 30))
-        sub = self.fonts.text(
-            "Packets enter on the left and travel through two layers of routers to the servers on the right.",
-            14,
-            TEXT_DIM,
-        )
-        surface.blit(sub, (box.left + 40, box.top + 72))
-
-        y = box.top + 112
         goals = [
             (PacketKind.NORMAL, "Deliver to any working server", "+1"),
             (PacketKind.PRIORITY, f"Deliver within {cfg.priority_deadline * cfg.tick_seconds:g} s: the ring shows time left, hollow = late", "+3 / +1"),
@@ -1119,6 +1119,43 @@ class Renderer:
             p = self.fonts.text(pts, 14, TEXT_DIM, mono=True)
             surface.blit(p, p.get_rect(midright=(box.right - 40, cy)))
             y += 32
+        return y
+
+    def _draw_quick_start(self, surface) -> None:
+        """Just enough to start: the goal, the packets and the one control of wave 1."""
+        cfg = self.game.config
+        box = self._overlay_panel(surface, 780, 350)
+        t = self.fonts.text("Defend the network", 28, TEXT, bold=True)
+        surface.blit(t, (box.left + 40, box.top + 30))
+        lines = [
+            "Packets enter on the left and travel through two layers of routers to the servers on the right.",
+            f"Survive {cfg.n_waves} waves. Each red packet that gets through costs 1 integrity; at 0 the network falls.",
+        ]
+        y = box.top + 72
+        for line in lines:
+            surface.blit(self.fonts.text(line, 14, TEXT_DIM), (box.left + 40, y))
+            y += 22
+        y = self._draw_packet_goals(surface, box, y + 16)
+        y += 12
+        surface.blit(self.fonts.text("Click a link to route that router's packets along it.", 15, TEXT, bold=True), (box.left + 40, y))
+        y += 26
+        surface.blit(self.fonts.text("Each new rule is explained when its wave starts. H shows all the rules.", 14, TEXT_DIM), (box.left + 40, y))
+        start = self.fonts.text(self.help_prompt, 16, OK, bold=True)
+        surface.blit(start, start.get_rect(center=(box.centerx, box.bottom - 34)))
+
+    def _draw_help(self, surface) -> None:
+        box = self._overlay_panel(surface, 780, 530)
+        cfg = self.game.config
+        t = self.fonts.text("Defend the network", 28, TEXT, bold=True)
+        surface.blit(t, (box.left + 40, box.top + 30))
+        sub = self.fonts.text(
+            "Packets enter on the left and travel through two layers of routers to the servers on the right.",
+            14,
+            TEXT_DIM,
+        )
+        surface.blit(sub, (box.left + 40, box.top + 72))
+
+        y = self._draw_packet_goals(surface, box, box.top + 112)
 
         y += 10
         rules = [

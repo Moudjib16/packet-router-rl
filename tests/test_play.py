@@ -72,6 +72,7 @@ def test_first_play_shows_help_then_counts_down_before_time_runs(session):
     session.on_key(key(pygame.K_RETURN))  # "Play" is focused
     assert session.stack == ["game", "help"]
     assert session.renderer.help_prompt == play.PROMPT_START
+    assert session.renderer.quick_help  # the short quick start, not every rule
     frames(session, 10)
     assert session.game.tick == 0
     session.on_key(key(pygame.K_SPACE))

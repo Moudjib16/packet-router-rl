@@ -214,6 +214,10 @@ Balanced routing is unaffected (no crash, 100% of yellow packets on time, 98% of
 
 Pressure used to rise without a break for five minutes. Now nothing spawns in the last 3 s of each wave (`wave_rest_ticks = 30`; DDoS bursts end before it), so the network drains and the pressure rises in steps: wave, rest, harder wave. When the rest starts, a banner announces the cleared wave and previews the next one (packets per second, red share, DDoS bursts), so a new threat is never a surprise. Each wave now carries 10% fewer packets: the scripted player reaches wave 8.6 instead of 8.4 (6.9 instead of 6.8 with one action per 2 ticks).
 
+### Teaching: one new idea per wave
+
+The help screen used to list every rule before the first tick. The first game now opens on a short quick start (goal, the three packets, how to route) and each early wave's banner introduces one idea, held on screen longer: wave 1 routing, wave 2 red packets and Q, wave 3 purge and heat, wave 4 DDoS bursts, wave 5 server crashes. The full rules stay one key away (H, or How to play in the menu).
+
 ### Known limits (for the report)
 
 - Most red packets must be purged in late waves: Q destroys 0.1 packets/tick while red traffic reaches ~0.26/tick. Q is the tool for a trickle and purge the tool for a flood.
