@@ -51,3 +51,18 @@ def test_crowded_zone_is_purged():
     action = RuleBasedAgent().act(game)
     assert ACTIONS[action].kind is ActionKind.PURGE
     assert action == action_index(Action.purge(ROUTER["R4"]))
+
+
+def test_ablation_switches_remove_one_ability_each():
+    import pytest as _pytest
+
+    with _pytest.raises(ValueError):
+        RuleBasedAgent(server_choice="random")
+    game = game_with()
+    link(game, "R1", "R4").cells[:] = [packet(R), packet(R), packet(R), None]
+    assert ACTIONS[RuleBasedAgent(use_purge=False).act(game)] is None or ACTIONS[
+        RuleBasedAgent(use_purge=False).act(game)
+    ].kind is not ActionKind.PURGE
+    game = game_with()
+    game.routers[ROUTER["R4"]].slot = packet(R)
+    assert RuleBasedAgent(use_quarantine=False).act(game) != action_index(Action.select(ROUTER["R4"], 2))

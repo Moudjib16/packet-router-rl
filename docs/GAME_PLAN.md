@@ -244,6 +244,22 @@ With the rules above the agent won no game (mean wave 8.5). Tracing every leak s
 | Idle, 30 seeds | 0% | 4.0 |
 | Random clicks, 30 seeds | 0% | 4.5 |
 
+### Ablations: every mechanic matters (`tools/ablations.py`)
+
+`uv run python tools/ablations.py` replays 100 games per variant (seeds 500-599) with the rule-based agent, switching one rule or one ability off at a time, and writes `results/ablations.csv`:
+
+| Variant | Wins | Mean wave | What it shows |
+|---|---|---|---|
+| Full game | 29% | 9.84 | reference |
+| Always the fastest server | 0% | 8.79 (7.5 crashes) | the overheat trap is real |
+| ...if a crash cost no integrity | 68% | 9.99 (11.8 crashes) | the integrity cost is what makes it a trap |
+| Purges cause no heat | 93% | 10.00 | heat is what limits purging |
+| Neighbours not heated | 58% | 9.98 | heating the neighbours matters |
+| Never purge (Q only) | 0% | 8.28 | Q alone is not enough |
+| Never use Q (purge only) | 0% | 5.35 | purging alone is not enough |
+| Layer-1 gates never moved | 0% | 6.99 | layer 1 matters |
+| No final flush | 29% | 9.84 | a safety rule: this agent never jams the network |
+
 ### Visual language
 
 - **Colours mean one thing each.** Green and red are for packets only. Normal states stay quiet (plain text colours), positive outcomes and prompts use the cyan accent, overload and incoming threats are orange (the heat colour; a filling server also says NEAR FULL in words), and damage is red, the colour of the attack that caused it.

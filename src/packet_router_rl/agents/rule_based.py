@@ -44,9 +44,26 @@ class RuleBasedAgent:
 
     name = "rule"
 
-    def __init__(self, purge_threshold: int = 3, switch_margin: float = 1.5) -> None:
+    def __init__(
+        self,
+        purge_threshold: int = 3,
+        switch_margin: float = 1.5,
+        use_purge: bool = True,
+        use_quarantine: bool = True,
+        use_layer1: bool = True,
+        server_choice: str = "balanced",
+    ) -> None:
+        """The last four options switch abilities off for ablation studies
+        (``tools/ablations.py``); the baseline uses the defaults.
+        ``server_choice="fastest"`` always sends valid packets to the fastest server."""
+        if server_choice not in ("balanced", "fastest"):
+            raise ValueError("server_choice must be 'balanced' or 'fastest'")
         self.purge_threshold = purge_threshold
         self.switch_margin = switch_margin  # how much better a server must be to switch
+        self.use_purge = use_purge
+        self.use_quarantine = use_quarantine
+        self.use_layer1 = use_layer1
+        self.server_choice = server_choice
 
     def __call__(self, game: Game) -> int:
         return self.act(game)
@@ -107,7 +124,9 @@ class RuleBasedAgent:
 
     # --------------------------------------------------------------- rules
     def _purge(self, game: Game) -> int | None:
-        q_tight = self.quarantine_room(game) <= 1
+        if not self.use_purge:
+            return None
+        q_tight = not self.use_quarantine or self.quarantine_room(game) <= 1
         best, best_reds = None, 0
         for r, name in enumerate(topo.ROUTERS):
             if not game.can_purge(r):
@@ -123,6 +142,8 @@ class RuleBasedAgent:
         return None if best is None else action_index(Action.purge(best))
 
     def _layer2_quarantine(self, game: Game) -> int | None:
+        if not self.use_quarantine:
+            return None
         # Routers holding a red packet first: it leaves this tick.
         order = sorted((_IDX[n] for n in topo.LAYER2), key=lambda r: not (game.routers[r].slot and game.routers[r].slot.kind is _RED))
         for r in order:
@@ -141,6 +162,11 @@ class RuleBasedAgent:
             if not soon or any(p.kind is _RED for p in soon):
                 continue  # nothing to route, or red on its way (quarantine rule or purge)
             servers = [t for t in router.targets if t != topo.QUARANTINE]
+            if self.server_choice == "fastest":
+                fastest = min(servers, key=lambda s: game.servers[topo.SERVERS.index(s)].service_ticks)
+                if router.target != fastest:
+                    return self.select(game, r, fastest)
+                continue
             best = min(servers, key=lambda s: self.server_cost(game, s))
             current = router.target
             if current == topo.QUARANTINE:
@@ -150,6 +176,8 @@ class RuleBasedAgent:
         return None
 
     def _layer1(self, game: Game) -> int | None:
+        if not self.use_layer1:
+            return None
         for name in topo.LAYER1:
             r = _IDX[name]
             router = game.routers[r]
@@ -159,6 +187,9 @@ class RuleBasedAgent:
             options = list(router.targets)
             if nxt.kind is _RED:
                 options = [t for t in options if topo.QUARANTINE in topo.GATE_OUTPUTS[t]] or options
+            elif self.server_choice == "fastest":  # towards routers that reach the fastest server
+                fastest = topo.SERVERS[min(range(len(game.servers)), key=lambda i: game.servers[i].service_ticks)]
+                options = [t for t in options if fastest in topo.GATE_OUTPUTS[t]] or options
             target = min(options, key=lambda t: self.router_load(game, t))
             if router.target not in options or (
                 router.target != target and self.router_load(game, router.target) > self.router_load(game, target) + 1
