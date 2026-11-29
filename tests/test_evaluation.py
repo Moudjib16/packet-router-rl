@@ -15,6 +15,14 @@ def test_a_game_gives_every_metric():
     assert row["waves_survived"] <= 10
 
 
+def test_integrity_loss_is_split_by_wave():
+    for seed in range(4):
+        row = play_game(RouterEnv(), RandomAgent(seed), seed=seed)
+        lost = [row[f"lost_w{w}"] for w in range(1, 11)]
+        assert sum(lost) == 10 - row["integrity_left"]
+        assert all(n == 0 for n in lost[row["waves_survived"] + 1:])  # nothing after the game ended
+
+
 def test_agents_face_identical_games_and_results_repeat():
     a = evaluate("rule", range(3), workers=1)
     b = evaluate("rule", range(3), workers=1)

@@ -38,6 +38,7 @@ METRICS = {
     "hot_ratio": "thermal twist: share of router time spent hot (sampled at each decision)",
     "actions_per_s": "how busy the agent is (game seconds), compared with its 5-per-second budget",
     "ms_per_step": "computation cost of one decision",
+    "lost_w1": "integrity lost in wave 1 (lost_w1 ... lost_w10: where in the game the damage happens)",
 }
 
 
@@ -94,13 +95,16 @@ def play_game(env: RouterEnv, agent, seed: int) -> dict:
     obs, _ = env.reset(options={"game_seed": seed})
     env.last_obs = obs
     total_reward, steps, act_time, hot, acting = 0.0, 0, 0.0, 0, 0
+    lost = [0] * env.game.config.n_waves  # integrity lost per wave
     done = False
     while not done:
         t0 = time.perf_counter()
         action = agent.act(env)
         act_time += time.perf_counter() - t0
         acting += action != 0
+        wave, integrity = env.game.wave, env.game.integrity  # a decision never spans two waves
         obs, reward, done, _, info = env.step(action)
+        lost[wave] += integrity - env.game.integrity
         env.last_obs = obs
         total_reward += reward
         steps += 1
@@ -130,6 +134,7 @@ def play_game(env: RouterEnv, agent, seed: int) -> dict:
         "steps": steps,
         "actions_per_s": round(acting / (game.tick * game.config.tick_seconds), 3) if game.tick else 0.0,
         "ms_per_step": round(1000 * act_time / steps, 4) if steps else 0.0,
+        **{f"lost_w{w + 1}": n for w, n in enumerate(lost)},
     }
 
 
