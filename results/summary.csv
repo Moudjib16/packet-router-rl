@@ -1,0 +1,4 @@
+agent,games,score_mean,score_std,score_median,score_max,win_rate,waves_survived_mean,total_reward_mean,integrity_left_mean,delivery_rate_mean,red_block_rate_mean,red_leaked_mean,crashes_mean,purges_mean,hot_ratio_mean,actions_per_s_mean,ms_per_step_mean
+rl,500,796.17,37.5728,799.0,877,0.958,9.956,168.394,6.566,0.9326,0.9847,3.25,0.19,66.094,0.4099,2.3824,1.9653
+rule,500,724.772,77.6628,739.5,859,0.344,9.224,141.8344,0.976,0.9437,0.9517,8.958,0.08,19.532,0.09,1.1369,0.0443
+random,500,38.704,23.718,38.0,112,0.0,3.652,-2.2592,0.0,0.748,0.228,9.94,0.07,58.174,0.8299,4.4868,0.0359
