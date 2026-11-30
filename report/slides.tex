@@ -378,7 +378,7 @@
     \toprule
     Hyperparameter & Value & Why \\
     \midrule
-    Total steps & $10^7$ decisions & $\approx$ 6\,400 games; the smoke runs were still improving at $2\cdot10^6$ \\
+    Total steps & $10^7$ decisions & $\approx$ 7\,500 games, 5\,h on the CPU; the smoke runs were still improving at $2\cdot10^6$ \\
     Parallel environments & 8 (subprocesses) & uses the 6-core CPU; decorrelates the samples of one update \\
     Rollout length \code{n\_steps} & 1024 per env & 8192 transitions per update $\approx$ 5 full games \\
     Minibatch, epochs & 512, 4 & 64 gradient steps per update; more epochs over-fit the rollout \\
@@ -545,14 +545,14 @@ docs/GAME_PLAN.md    design decisions
 \begin{frame}{Training convergence}
   \centering
   \figureorpending{learning_curves}{0.98\textwidth}{evaluate.ipynb}\\[0.2em]
-  \small Total (undiscounted) reward of every training episode, rolling mean over 100 episodes, and the mean of 20 validation games every 50k steps. Also logged to TensorBoard (\code{episode/total\_reward}).\\
-  \pending{convergence comment: where the rolling mean levels off, final value}
+  \small Total (undiscounted) reward of every training episode, rolling mean over 100 episodes, and the mean of 20 validation games every 50k steps (also in TensorBoard, \code{episode/total\_reward}).\\[0.2em]
+  \textbf{Final run:} fast progress from 1M to 4M steps, then a plateau from $\approx$5M: mean reward 161 over 5--7.5M steps and 165 over 7.5--10M ($+2.6\%$); validation 166--168. Converged; the best validation model (172.7 at 6.95M steps) is the one evaluated.
 \end{frame}
 
 \begin{frame}{Score and waves during training}
   \centering
   \figureorpending{training_score}{0.95\textwidth}{evaluate.ipynb}\\[0.3em]
-  \small The game score and the waves completed rise with the reward (per-episode correlation reward / score 0.999 in the smoke runs): the agent optimises what the game rewards, not a loophole. Purges per game also double during training (56 $\to$ 112 in the plain smoke run).
+  \small The game score and the waves completed rise with the reward (per-episode correlation reward / score 0.995 in the final run): the agent optimises what the game rewards, not a loophole. Score per game 155 $\to$ 787 and wins 0\% $\to$ 93\% from the first to the last million steps. Purges first rise (75 $\to$ 124 per game by 3M steps), then fall back to 100 while the wins keep rising: the agent learns to purge, then to purge less.
 \end{frame}
 
 \begin{frame}{Evaluation: 500 identical games per agent}
@@ -582,7 +582,11 @@ docs/GAME_PLAN.md    design decisions
     \figureorpending{score_boxplot}{\linewidth}{evaluate.ipynb}
     \column{0.46\textwidth}
     \small
-    \pending{RL vs rule-based: median score, win rate, waves}
+    \begin{itemize}
+      \item \textbf{RL wins 95.8\%} of the games, the rule-based agent 34.4\%, random play none
+      \item Median score 799 vs 739.5 (random 38); the RL agent's scores are also less spread (std 38 vs 78)
+      \item 9.96 waves survived on average vs 9.22: the RL agent almost never loses
+    \end{itemize}
   \end{columns}
   \vspace{0.3em}
   \centering
@@ -592,7 +596,7 @@ docs/GAME_PLAN.md    design decisions
 \begin{frame}{Where the damage happens}
   \centering
   \figureorpending{integrity_by_wave}{0.95\textwidth}{evaluate.ipynb}\\[0.3em]
-  \small Integrity lost in each wave (leaks and crashes) and share of games still running. The first DDoS burst arrives in wave 4. \pending{which waves cost the RL agent most}
+  \small Integrity lost in each wave (leaks and crashes) and share of games still running. Random play collapses at the first DDoS burst (wave 4). The rule-based agent starts losing integrity from wave 6 (2.9 and 3.3 points in waves 9 and 10, and 12\% of its games end before wave 10); the RL agent loses almost nothing before wave 8, then 0.9 and 2.0 points in the last two waves.
 \end{frame}
 
 \begin{frame}{How each agent plays}
@@ -602,13 +606,12 @@ docs/GAME_PLAN.md    design decisions
     \figureorpending{behaviour}{\linewidth}{evaluate.ipynb}
     \column{0.38\textwidth}
     \small
-    Smoke-run behaviour (2M steps), to compare with the final model:
     \begin{itemize}
-      \item RL purges $\approx$5$\times$ more than the rule agent
-      \item its routers are hot $\approx$2/3 of the time, so purges are often unavailable when a burst arrives
-      \item it delivers fewer valid packets (79\% vs 94\%): load balancing is the part it learned least
+      \item \textbf{A different defence:} the RL agent purges 3.4$\times$ more (66 vs 20 per game) and accepts routers hot 41\% of the time (9\% for the rules)
+      \item It pays off: 98.5\% of red packets blocked vs 95.2\%, \textbf{3.2 leaks per game vs 9.0}
+      \item Load balancing as good as the rules: 93\% vs 94\% delivered; crashes rare for both (0.19 vs 0.08)
+      \item 2.4 actions/s of its 5/s budget; 2\,ms per decision on the CPU, far below the 200\,ms between decisions
     \end{itemize}
-    \pending{final-model behaviour}
   \end{columns}
 \end{frame}
 
@@ -663,28 +666,28 @@ docs/GAME_PLAN.md    design decisions
   \begin{columns}[T]
     \column{0.48\textwidth}
     \textbf{What the RL agent learned}
-    \begin{itemize}\small
-      \item From random play (score $\approx$ 35, wave 4) to a policy that blocks most red packets and survives late waves, from reward alone
-      \item To use Q and purges together, and to balance servers
-      \item \pending{final numbers vs rule-based}
+    \begin{itemize}\footnotesize
+      \item From random play (score 39, 3.7 waves) to 96\% wins in $10^7$ steps (5\,h on a laptop CPU), from the reward alone
+      \item A strategy we did not write: purge often, accept hot routers, block 98.5\% of red packets; the rules' 3-packet purge threshold turns out too cautious
+      \item Load balancing as good as the hand-written rules
     \end{itemize}
     \textbf{Why it is hard}
-    \begin{itemize}\small
+    \begin{itemize}\footnotesize
       \item Long episodes (1575 decisions) and delayed, rare failures: 10 integrity against $\approx$400 red packets means blocking $\approx$98\% of them
       \item Heat couples routers: a purge now can block the neighbour's purge 2\,s later
     \end{itemize}
     \column{0.48\textwidth}
     \textbf{Limits}
-    \begin{itemize}\small
-      \item Over-purging: the agent spends heat on small threats, the rule agent's 3-packet threshold is a strong prior
-      \item One training seed and one run per setting (compute budget: CPU only)
-      \item Shaping the reward ($\lambda=2$) did not fix it
+    \begin{itemize}\footnotesize
+      \item Wave 10 still costs 2 integrity points per game; crashes are slightly more frequent than with the rules
+      \item One training seed and one run per setting (CPU only), so run-to-run variance is not measured
+      \item Reward shaping was only tried in short 2M-step runs
     \end{itemize}
     \textbf{Next steps}
-    \begin{itemize}\small
-      \item Curriculum on late waves (\code{-{}-start-wave}) where integrity is lost
-      \item Heat-aware features, or a cost per purge in the reward
-      \item Several seeds per configuration; compare with DQN
+    \begin{itemize}\footnotesize
+      \item Several seeds per configuration, to measure variance
+      \item Harder settings (more red traffic, curriculum with \code{-{}-start-wave}) now that the game is nearly solved
+      \item Ablate the network (flat MLP vs weight sharing) and compare with DQN
     \end{itemize}
   \end{columns}
 \end{frame}
@@ -695,7 +698,7 @@ docs/GAME_PLAN.md    design decisions
     \item A full MDP formulation: structured observation, 21 masked actions at a human-like rate, dense reward on the game score
     \item \textbf{MaskablePPO with a custom weight-sharing network}, total reward per episode logged to TensorBoard and CSV
     \item A calibrated \textbf{rule-based baseline}, compared with the RL agent on 500 identical games with several metrics and significance tests
-    \item \pending{one-sentence verdict on RL vs rule-based}
+    \item \textbf{The RL agent clearly beats the rule-based baseline:} 95.8\% vs 34.4\% wins, a higher score on 84\% of the same seeds ($p<10^{-10}$, $r=+0.60$) and 2.8$\times$ fewer leaks, with a purge-heavy strategy the rules did not anticipate
   \end{itemize}
   \vspace{1em}
   \centering
