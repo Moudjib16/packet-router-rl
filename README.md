@@ -22,11 +22,14 @@ Inspiration: the pipe-routing puzzle genre (*Pipe Mania*, The Assembly Line, 198
 
 RLOC 2026/2027, 3CS AI & DS.
 
-- _Member 1_
-- _Member 2_
-- _Member 3_
-- _Member 4_
-- _Member 5_
+| Member | Group |
+|---|---|
+| Abdelmoudjib Zerrougue | G01 |
+| Mohamed Qasmieh | G01 |
+| Ayoub Abdelkayoum Cheriti | G01 |
+| Mohamed Djawed Neguadi | G01 |
+| Ahmed Rami Kadache | G02 |
+| Mohamed Islem Bouhlais | G02 |
 
 ## Setup
 
