@@ -3,71 +3,139 @@
 % Figures come from ../figures/ (written by evaluate.ipynb) and tables from
 % tables/ (also written by evaluate.ipynb); until they exist a placeholder box
 % is shown in their place.
+%
+% Look: the network as a transit map. The footer of every slide is a route
+% line with one station per section; the travelled part is drawn in the line
+% colour and the current station is named. Green and red stay reserved for
+% packets, as in the game; the line colour is the RL agent's blue of the plots.
 \documentclass[aspectratio=169,10pt]{beamer}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern}
+\usepackage[default]{gillius}
+\usepackage[scale=0.86]{plex-mono}
 \usepackage{booktabs,tabularx,array,colortbl,amsmath,amssymb}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usefonttheme{professionalfonts}
 
-% ---------------------------------------------------------------- look
-\definecolor{navy}{RGB}{10,14,24}
-\definecolor{panel}{RGB}{18,24,38}
-\definecolor{accent}{RGB}{14,140,200}
-\definecolor{accentlight}{RGB}{56,189,248}
-\definecolor{green}{RGB}{34,170,90}
-\definecolor{red}{RGB}{220,50,70}
-\definecolor{violet}{RGB}{124,92,220}
-\definecolor{heat}{RGB}{235,120,30}
-\definecolor{dim}{RGB}{100,112,135}
-\definecolor{faint}{RGB}{232,236,243}
+% ---------------------------------------------------------------- palette
+\definecolor{ink}{HTML}{232B36}      % text
+\definecolor{muted}{HTML}{6E7781}    % captions, secondary text
+\definecolor{rulegrey}{HTML}{D5D9DE} % hairlines, the route still ahead
+\definecolor{linecol}{HTML}{257DE0}  % the route line; the RL agent in the plots
+\definecolor{green}{HTML}{1F9D55}    % valid packets only
+\definecolor{red}{HTML}{D63649}      % malicious packets only
+\definecolor{heat}{HTML}{E8712A}     % heat; the rule-based agent in the plots
+\definecolor{violet}{HTML}{7C5CDC}   % firewall
+% names used by the slides below
+\colorlet{navy}{ink}
+\colorlet{accent}{linecol}
+\colorlet{accentlight}{linecol}
+\colorlet{dim}{muted}
+\definecolor{faint}{HTML}{F1F3F5}
 
+% ---------------------------------------------------------------- beamer
 \usetheme{default}
 \setbeamertemplate{navigation symbols}{}
-\setbeamercolor{normal text}{fg=navy}
-\setbeamercolor{frametitle}{fg=white,bg=navy}
-\setbeamercolor{title}{fg=white}
-\setbeamercolor{subtitle}{fg=accentlight}
-\setbeamercolor{structure}{fg=accent}
-\setbeamercolor{block title}{fg=white,bg=accent}
-\setbeamercolor{block body}{bg=faint}
+\setbeamersize{text margin left=11mm,text margin right=11mm}
+\setbeamercolor{normal text}{fg=ink,bg=white}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{structure}{fg=linecol}
 \setbeamercolor{alerted text}{fg=red}
-\setbeamerfont{frametitle}{size=\large,series=\bfseries}
-\setbeamertemplate{itemize items}{\textcolor{accent}{\scriptsize$\blacksquare$}}
-\setbeamertemplate{itemize subitem}{\textcolor{dim}{--}}
-\setbeamertemplate{enumerate item}{\textcolor{accent}{\bfseries\insertenumlabel.}}
+\setbeamerfont{frametitle}{size=\fontsize{16}{19}\selectfont,series=\bfseries}
 \setbeamertemplate{frametitle}{%
-  \nointerlineskip
-  \begin{beamercolorbox}[wd=\paperwidth,ht=2.4em,dp=0.9em,leftskip=1.2em]{frametitle}
-    \usebeamerfont{frametitle}\insertframetitle
-    \hfill{\footnotesize\color{accentlight}\insertsectionhead}\hspace*{1.2em}
-  \end{beamercolorbox}}
+  \vskip5mm\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\insertframetitle\par\vskip1.5mm}
+\setbeamertemplate{itemize items}{\raisebox{0.18em}{\tikz\fill[linecol] (0,0) circle (1.6pt);}}
+\setbeamertemplate{itemize subitem}{\textcolor{muted}{--}}
+\setbeamertemplate{enumerate item}{\textcolor{linecol}{\bfseries\insertenumlabel}}
+\setlength{\leftmargini}{1.1em}
+\arrayrulecolor{muted!60}
+
+% The route line: one station per section (keep in step with the \section list).
+\newcommand{\nstations}{8}
 \setbeamertemplate{footline}{%
-  \hbox{\begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1ex,leftskip=1.2em,rightskip=1.2em]{}
-    {\tiny\color{dim}Packet Router: Cyber Defense \hfill RLOC 2026/2027 \hfill \insertframenumber/\inserttotalframenumber}
-  \end{beamercolorbox}}}
-\setlength{\leftmargini}{1.2em}
+  \begin{tikzpicture}[x=\paperwidth]
+    \useasboundingbox (0,0) rectangle (1,8mm);
+    \pgfmathtruncatemacro{\cur}{\value{section}}
+    \def\xa{0.069}\def\xb{0.86}\def\yl{3mm}
+    \pgfmathsetmacro{\step}{(\xb-\xa)/(\nstations-1)}
+    \draw[line width=1.8pt,rulegrey,line cap=round] (\xa,\yl) -- (\xb,\yl);
+    \ifnum\cur>1
+      \draw[line width=1.8pt,linecol,line cap=round] (\xa,\yl) -- ({\xa+(\cur-1)*\step},\yl);
+    \fi
+    \foreach \i in {1,...,\nstations} {
+      \pgfmathsetmacro{\x}{\xa+(\i-1)*\step}
+      \ifnum\i<\cur
+        \fill[linecol] (\x,\yl) circle (2pt);
+      \else\ifnum\i=\cur
+        \filldraw[fill=white,draw=linecol,line width=1.8pt] (\x,\yl) circle (3.4pt);
+      \else
+        \fill[rulegrey] (\x,\yl) circle (2pt);
+      \fi\fi}
+    \ifnum\cur>0
+      \node[anchor=south west,inner sep=0,font=\scriptsize\bfseries,text=ink]
+        at ({\xa+(\cur-1)*\step+0.008},\yl+1.4mm) {\insertsectionhead};
+    \fi
+    \node[anchor=east,inner sep=0,font=\scriptsize,text=muted] at (0.931,\yl) {\insertframenumber};
+  \end{tikzpicture}}
 
 \newcommand{\green}[1]{\textcolor{green}{\textbf{#1}}}
 \newcommand{\red}[1]{\textcolor{red}{\textbf{#1}}}
 \newcommand{\code}[1]{{\ttfamily\small #1}}
 % Numbers that only exist once the final run has been evaluated.
 \newcommand{\pending}[1]{\textcolor{heat}{\textbf{[#1]}}}
+% A short note set off by a rule in the line colour, like a sign on a platform.
+\newcommand{\callout}[2]{%
+  \par\noindent
+  \begin{tabular}{@{}!{\color{linecol}\vrule width 2pt}@{\hspace{7pt}}>{\raggedright\arraybackslash}p{\dimexpr\linewidth-9pt\relax}@{}}
+    \textbf{#1}\par\smallskip #2
+  \end{tabular}\par}
 
 \graphicspath{{../figures/}{./}}
 % \figureorpending{file without .png}{width}{what produces it}
 \newcommand{\figureorpending}[3]{%
   \IfFileExists{../figures/#1.png}{\includegraphics[width=#2]{#1}}{%
-    \fcolorbox{heat}{faint}{\parbox[c][0.42\textheight][c]{#2}{\centering\small\color{dim}
+    \fcolorbox{heat}{faint}{\parbox[c][0.42\textheight][c]{#2}{\centering\small\color{muted}
       \texttt{figures/\detokenize{#1}.png}\\[0.3em] not generated yet: run \texttt{#3}}}}}
 % \tableorpending{file in tables/}
 \newcommand{\tableorpending}[1]{%
   \IfFileExists{tables/#1.tex}{\input{tables/#1.tex}}{%
-    \fcolorbox{heat}{faint}{\parbox[c][0.3\textheight][c]{0.8\textwidth}{\centering\small\color{dim}
+    \fcolorbox{heat}{faint}{\parbox[c][0.3\textheight][c]{0.8\textwidth}{\centering\small\color{muted}
       \texttt{report/tables/#1.tex} not generated yet:\\ run \texttt{test.py}, then \texttt{evaluate.ipynb}}}}}
+
+% The game's network drawn as a line map (title slide).
+\newcommand{\networkmap}{%
+  \begin{tikzpicture}[x=1cm,y=1cm,
+      link/.style={line width=2.4pt,rulegrey,line cap=round},
+      live/.style={line width=2.4pt,linecol,line cap=round},
+      router/.style={circle,draw=ink,fill=white,line width=1.3pt,minimum size=7.5mm,inner sep=0,font=\scriptsize\bfseries},
+      entry/.style={rounded corners=1.5pt,draw=ink,fill=white,line width=1.3pt,minimum size=6mm,inner sep=0,font=\scriptsize\bfseries},
+      sink/.style={rounded corners=2pt,draw=ink,fill=white,line width=1.3pt,minimum width=9mm,minimum height=6mm,inner sep=0,font=\scriptsize\bfseries},
+      ok/.style={fill=green,minimum size=2.2mm,inner sep=0},
+      bad/.style={fill=red,regular polygon,regular polygon sides=3,minimum size=3.2mm,inner sep=0}]
+    \coordinate (E1) at (0,4); \coordinate (E2) at (0,2); \coordinate (E3) at (0,0);
+    \coordinate (R1) at (2,4); \coordinate (R2) at (2,2); \coordinate (R3) at (2,0);
+    \coordinate (R4) at (4.3,4); \coordinate (R5) at (4.3,2); \coordinate (R6) at (4.3,0);
+    \coordinate (S1) at (6.7,4.8); \coordinate (S2) at (6.7,3.0); \coordinate (S3) at (6.7,1.2); \coordinate (Q) at (6.7,-0.6);
+    % idle outputs
+    \foreach \a/\b in {R1/R5, R2/R6, R3/R4, R4/S2, R4/Q, R5/S2, R6/S1, R6/S3}
+      \draw[link] (\a) -- (\b);
+    % gates as they are set: the live routes
+    \foreach \a/\b in {E1/R1, E2/R2, E3/R3, R1/R4, R2/R5, R3/R6, R4/S1, R5/S3, R6/Q}
+      \draw[live] (\a) -- (\b);
+    % packets on their way
+    \node[ok] at ($(E1)!0.5!(R1)$) {};
+    \node[ok] at ($(R2)!0.45!(R5)$) {};
+    \node[ok] at ($(R5)!0.55!(S3)$) {};
+    \node[ok] at ($(R4)!0.6!(S1)$) {};
+    \node[bad] at ($(E3)!0.45!(R3)$) {};
+    \node[bad] at ($(R6)!0.5!(Q)$) {};
+    \foreach \n in {E1,E2,E3} \node[entry] at (\n) {\n};
+    \foreach \n in {R1,R2,R3,R4,R5,R6} \node[router] at (\n) {\n};
+    \foreach \n in {S1,S2,S3,Q} \node[sink] at (\n) {\n};
+  \end{tikzpicture}}
 
 \title{Packet Router: Cyber Defense}
 \subtitle{A network-defense game as an environment for deep reinforcement learning}
@@ -78,48 +146,54 @@
 \begin{document}
 
 % ================================================================ title
-{
-\setbeamercolor{background canvas}{bg=navy}
-\setbeamercolor{normal text}{fg=white}
 \begin{frame}[plain]
-  \begin{minipage}[c]{0.58\textwidth}
-  {\usebeamerfont{title}\Huge\bfseries\color{white}Packet Router\\[0.1em]\color{accentlight}Cyber Defense}\\[0.8em]
-  {\large\color{white}A network-defense game as an environment for deep reinforcement learning}\\[1.4em]
-  {\scriptsize\color{white!85!navy}%
-  \begin{tabular}{@{}l@{\hspace{1.4em}}l@{}}
-    Abdelmoudjib Zerrougue {\color{white!50!navy}G01} & Mohamed Djawed Neguadi {\color{white!50!navy}G01} \\
-    Mohamed Qasmieh {\color{white!50!navy}G01} & Ahmed Rami Kadache {\color{white!50!navy}G02} \\
-    Ayoub Abdelkayoum Cheriti {\color{white!50!navy}G01} & Mohamed Islem Bouhlais {\color{white!50!navy}G02} \\
-  \end{tabular}}\\[0.8em]
-  {\footnotesize\color{white!60!navy}Reinforcement Learning and Optimal Control\\3CS AI \& DS \,·\, 2026/2027}
-  \end{minipage}\hfill
-  \begin{minipage}[c]{0.4\textwidth}
-    \includegraphics[width=\linewidth]{game.png}
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=east,scale=0.74] at ($(current page.east)+(-0.7,0)$) {\networkmap};
+  \end{tikzpicture}%
+  \begin{minipage}[c]{0.56\textwidth}
+    \raggedright\hyphenpenalty=10000
+    {\fontsize{27}{30}\selectfont\bfseries Packet Router:\\ Cyber Defense\par}
+    \vspace{4mm}
+    {\normalsize\color{muted} A network-defense game as an environment for deep reinforcement learning\par}
+    \vspace{6mm}
+    {\footnotesize
+    \begin{tabular}{@{}l@{\hspace{0.7em}}l@{}}
+      Abdelmoudjib Zerrougue & \textcolor{muted}{G01} \\
+      Mohamed Qasmieh & \textcolor{muted}{G01} \\
+      Ayoub Abdelkayoum Cheriti & \textcolor{muted}{G01} \\
+      Mohamed Djawed Neguadi & \textcolor{muted}{G01} \\
+      Ahmed Rami Kadache & \textcolor{muted}{G02} \\
+      Mohamed Islem Bouhlais & \textcolor{muted}{G02} \\
+    \end{tabular}\par}
+    \vspace{4mm}
+    {\footnotesize\color{muted} Reinforcement Learning and Optimal Control\\ 3CS AI \& DS, 2026/2027\par}
   \end{minipage}
 \end{frame}
-}
 
-\begin{frame}{Outline}
+% ================================================================ outline
+\begin{frame}{The route through this talk}
   \begin{columns}[T]
-    \column{0.48\textwidth}
-    \begin{enumerate}
-      \item The game
-      \item The RL problem (MDP)
-      \item Algorithm, network, hyperparameters
-      \item The rule-based baseline
-    \end{enumerate}
-    \column{0.48\textwidth}
-    \begin{enumerate}\setcounter{enumi}{4}
-      \item Code: environment, structure, how to run
-      \item Results: convergence, comparison, ablations
-      \item Discussion and conclusion
-      \item References
-    \end{enumerate}
+    \column{0.58\textwidth}
+    \begin{tikzpicture}[y=-7.8mm]
+      \draw[line width=1.8pt,linecol,line cap=round] (0,0) -- (0,7);
+      \foreach \name/\what [count=\i from 0] in {
+          The game/{rules, our three twists, the two modes},
+          RL formulation/{state, actions, reward},
+          Algorithm/{MaskablePPO and our network},
+          Rule-based agent/{the hand-written baseline},
+          Code/{environment, structure, how to run it},
+          Results/{convergence, 500-game comparison},
+          Discussion/{what the agent learned, limits},
+          References/{}} {
+        \filldraw[fill=white,draw=linecol,line width=1.8pt] (0,\i) circle (3.2pt);
+        \node[anchor=west,inner sep=0] at (0.45,\i) {\textbf{\name}\hspace{0.6em}\textcolor{muted}{\small\what}};
+      }
+    \end{tikzpicture}
+    \column{0.38\textwidth}
+    \vspace{2mm}
+    \callout{What we deliver}{\small
+      A pygame game with an interactive and a headless mode, a Gymnasium environment, a MaskablePPO agent with our own network, a rule-based baseline, and the evaluation: \code{train.py}, \code{test.py}, \code{play.py}, \code{observe.py}, \code{evaluate.ipynb}, reproducible with \code{uv sync}.}
   \end{columns}
-  \vspace{1.5em}
-  \begin{block}{Deliverables}
-    \code{play.py} (interactive mode) \,·\, headless engine \,·\, \code{train.py} \,·\, \code{test.py} \,·\, \code{observe.py} \,·\, \code{evaluate.ipynb} \,·\, uv project (\code{uv sync})
-  \end{block}
 \end{frame}
 
 % ================================================================ game
@@ -146,21 +220,21 @@
   \begin{columns}[T]
     \column{0.5\textwidth}
     \textbf{Our three twists}
-    \begin{itemize}\small
+    \begin{itemize}\footnotesize
       \item \textbf{Server overheat.} A server whose buffer reaches 10 crashes for 5\,s: $-5$, $-1$ integrity, buffer lost. S1 is fastest (5 ticks/packet) but alone cannot keep up: always using it is a trap.
       \item \textbf{Thermal firewall.} A purge destroys red packets in a router and on its input links, but heats it (+60) and its neighbours (+50). A hot router cannot purge: heat is the purge's resource.
       \item \textbf{Q only behind R4 and R6.} Layer-1 gates decide which red packets can reach Q at all; Q destroys one packet every 6 ticks.
     \end{itemize}
     \column{0.47\textwidth}
     \textbf{Fairness rules}
-    \begin{itemize}\small
+    \begin{itemize}\footnotesize
       \item Same seed $\Rightarrow$ same traffic, whatever the player does
       \item \textbf{Final flush}: the game is won only once no red packet is left, so jamming the network is no defence
       \item Red packets at a full entry wait (max 4), then leak
     \end{itemize}
     \vspace{0.3em}
     \textbf{Inspiration} (ideas only; code, art and levels are ours)
-    \begin{itemize}\small
+    \begin{itemize}\footnotesize
       \item \emph{Pipe Mania} (1989): routing a flow under time pressure
       \item Tower defense: waves of attackers vs a fixed layout
       \item Q-routing, Boyan \& Littman (1994)
@@ -331,9 +405,9 @@
   \end{columns}
 \end{frame}
 
-\begin{frame}{Custom network: weight sharing across network elements}
+\begin{frame}{Our network: one encoder per kind of element}
   \centering
-  \resizebox{\textwidth}{!}{%
+  \resizebox{0.9\textwidth}{!}{%
   \begin{tikzpicture}[>=Stealth, font=\scriptsize,
       inp/.style={draw=dim,fill=white,rounded corners=2pt,minimum height=0.6cm,minimum width=1.9cm,align=center},
       enc/.style={draw=accent,fill=faint,rounded corners=2pt,minimum height=0.6cm,minimum width=3.4cm,align=center},
@@ -412,9 +486,7 @@
       \item Otherwise \textbf{no-op}
     \end{enumerate}
     \column{0.38\textwidth}
-    \begin{block}{Calibration}
-      \small Game balanced so the rule agent wins $\approx$30\% of games: room to do better, and clear if RL does worse.
-    \end{block}
+    \callout{Calibration}{\small Game balanced so the rule agent wins $\approx$30\% of games: room to do better, and clear if RL does worse.}
     \vspace{0.3em}
     \textbf{Deliberate blind spots}
     \begin{itemize}\small
