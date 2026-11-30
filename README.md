@@ -91,6 +91,29 @@ On-screen cues: hovering a router previews both clicks (blue halo: where the gat
 
 Sound effects are synthesised in code when the game starts (`render/audio.py`), so there are no audio files. Without an audio device the game runs silently.
 
+## Results
+
+**Training.** MaskablePPO, 10M decisions (about 7,500 games, 5 hours on the laptop CPU below). The total reward per episode rises quickly between 1M and 4M steps and levels off from about 5M (mean 161 over 5–7.5M steps, 165 over 7.5–10M). The model kept is the best on validation (seeds 500–599), at 6.95M steps.
+
+![Total reward per training episode](figures/learning_curves.png)
+
+**Evaluation.** `test.py`, 500 games per agent on the same traffic seeds 0–499 (never seen in training):
+
+| Per game | RL (MaskablePPO) | Rule-based | Random |
+|---|---|---|---|
+| Games won | **95.8%** | 34.4% | 0% |
+| Score (mean ± std) | **796 ± 38** | 725 ± 78 | 39 ± 24 |
+| Waves survived (of 10) | **9.96** | 9.22 | 3.65 |
+| Integrity left (of 10) | **6.6** | 1.0 | 0 |
+| Red packets blocked | **98.5%** | 95.2% | 22.8% |
+| Red packets leaked | **3.2** | 9.0 | 9.9 |
+| Valid packets delivered | 93.3% | 94.4% | 74.8% |
+| Server crashes | 0.19 | 0.08 | 0.07 |
+| Purges | 66 | 20 | 58 |
+| Router time hot | 41% | 9% | 83% |
+
+The RL agent scores higher than the rule-based agent on 84% of the seeds (Mann–Whitney p = 7.5·10⁻⁶⁰, rank-biserial r = +0.60). It found a different defence: it purges 3.4 times more often and accepts hot routers, and leaks 2.8 times fewer malicious packets, while balancing the servers as well as the rules. Its remaining losses are concentrated in waves 9 and 10. All plots and tables: [`evaluate.ipynb`](evaluate.ipynb), [`figures/`](figures/), [`report/slides.pdf`](report/slides.pdf).
+
 ## Project structure
 
 ```
